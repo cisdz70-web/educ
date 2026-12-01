@@ -1,0 +1,163 @@
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
+
+export interface AccountProfile {
+  id: number;
+  username: string;
+  fullName: string;
+  role: 'admin' | 'teacher' | string;
+  subject: string;
+  isActive: boolean;
+}
+
+export interface TeacherAccountItem extends AccountProfile {
+  createdAt: string;
+  assignedClassesCount: number;
+  assignedClassNames: string[];
+}
+
+export interface ClassItem {
+  id: number;
+  name: string;
+  gradeLevel: string;
+  subject: string;
+  room: string;
+  teacherName: string;
+  teacherAccountId: number | null;
+  createdAt: string;
+  studentCount: number;
+  todaySessionsCount: number;
+  isOwner: boolean;
+}
+
+export interface StudentItem {
+  id: number;
+  classId: number;
+  studentCode: string;
+  fullName: string;
+  guardianName: string;
+  guardianPhone: string;
+  createdAt: string;
+  stats: {
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+  };
+}
+
+export interface AttendanceSessionInfo {
+  id: number;
+  classId: number;
+  date: string;
+  period: string;
+  subject: string;
+  teacherUid: string;
+  teacherName: string;
+  notes: string;
+  submittedAt: string;
+}
+
+export interface RosterEntry {
+  student: {
+    id: number;
+    classId: number;
+    studentCode: string;
+    fullName: string;
+    guardianName: string;
+    guardianPhone: string;
+  };
+  recordId: number | null;
+  status: AttendanceStatus;
+  justification: string;
+}
+
+export interface AttendanceLogItem {
+  id: number;
+  sessionId: number;
+  classId: number;
+  studentId: number;
+  date: string;
+  period: string;
+  status: AttendanceStatus;
+  justification: string;
+  recordedByName: string;
+  updatedAt: string;
+  studentName: string;
+  studentCode: string;
+  guardianName: string;
+  guardianPhone: string;
+  className: string;
+  gradeLevel: string;
+  subject: string;
+}
+
+export interface AnalyticsSummary {
+  totalClasses: number;
+  totalStudents: number;
+  alertThreshold: number;
+  exceededAlertsCount: number;
+  approachingAlertsCount: number;
+  today: {
+    totalMarked: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendanceRate: number;
+    sessionsSubmittedToday: number;
+  };
+  trend7Days: Array<{
+    date: string;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    total: number;
+    rate: number | null;
+  }>;
+  chronicAbsentees: Array<{
+    studentId: number;
+    studentName: string;
+    studentCode: string;
+    guardianName: string;
+    guardianPhone: string;
+    className: string;
+    classId: number;
+    unexcusedCount: number;
+    excusedCount: number;
+    lateCount: number;
+    totalSessions: number;
+    lastUnexplainedDate: string;
+    alertLevel: 'critical' | 'exceeded' | 'approaching' | 'normal';
+    excessCount: number;
+  }>;
+  recentSessions: Array<{
+    id: number;
+    classId: number;
+    className: string;
+    gradeLevel: string;
+    date: string;
+    period: string;
+    subject: string;
+    teacherName: string;
+    notes: string;
+    submittedAt: string;
+    counts: {
+      absent: number;
+      late: number;
+      excused: number;
+      present: number;
+    };
+  }>;
+  classBreakdown: Array<{
+    id: number;
+    name: string;
+    gradeLevel: string;
+    teacherName: string;
+    studentCount: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendanceRate: number;
+  }>;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "حاضر — نظام تتبع غيابات التلاميذ وتطبيق الأساتذة",
+  "description": "منصة متكاملة خاصة بالمتوسطة لتدوين وتتبع غيابات التلاميذ وتبريرها، مرتبطة بتطبيق ميداني للأساتذة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,351 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { db } from './index.ts';
+import { accounts, classes } from './schema.ts';
+import {
+  hashPassword,
+  safeEqualString,
+  verifyPassword,
+} from '../lib/auth-crypto.ts';
+
+export interface PublicAccount {
+  id: number;
+  username: string;
+  fullName: string;
+  role: string;
+  subject: string;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+function toPublicAccount(row: typeof accounts.$inferSelect): PublicAccount {
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.fullName,
+    role: row.role,
+    subject: row.subject,
+    isActive: row.isActive,
+    createdAt: row.createdAt,
+  };
+}
+
+export async function getAuthBootstrapStatus() {
+  try {
+    const admins = await db
+      .select({ id: accounts.id, username: accounts.username })
+      .from(accounts)
+      .where(eq(accounts.role, 'admin'))
+      .limit(1);
+
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    return {
+      hasAdmin: admins.length > 0,
+      hasEnvPasscode: envPasscode.length > 0,
+    };
+  } catch (error) {
+    console.error('Database query failed in getAuthBootstrapStatus:', error);
+    throw new Error('تعذر التحقق من حالة إعداد النظام.', { cause: error });
+  }
+}
+
+export async function bootstrapAdminAccount(input: {
+  username: string;
+  fullName: string;
+  password: string;
+}) {
+  try {
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    if (envPasscode.length > 0) {
+      return { error: 'تم تفعيل رمز الإدارة عبر متغيرات البيئة مسبقاً.' };
+    }
+
+    const cleanUsername = normalizeUsername(input.username);
+    const cleanName = input.fullName.trim();
+    if (cleanUsername.length < 3 || cleanName.length < 2) {
+      return { error: 'يرجى إدخال اسم مستخدم واسم كامل صالحين.' };
+    }
+    if (input.password.length < 6) {
+      return { error: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.' };
+    }
+
+    const created = await db.transaction(async (tx) => {
+      const existingAdmins = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.role, 'admin'))
+        .limit(1);
+
+      if (existingAdmins.length > 0) {
+        return null;
+      }
+
+      const [row] = await tx
+        .insert(accounts)
+        .values({
+          username: cleanUsername,
+          fullName: cleanName,
+          role: 'admin',
+          subject: 'الإدارة',
+          passwordHash: hashPassword(input.password),
+          isActive: true,
+        })
+        .returning();
+
+      return row;
+    });
+
+    if (!created) {
+      return { error: 'حساب الإدارة الرئيسي مُعد مسبقاً.' };
+    }
+
+    return { account: toPublicAccount(created) };
+  } catch (error: any) {
+    console.error('Database query failed in bootstrapAdminAccount:', error);
+    throw new Error('تعذر إنشاء حساب الإدارة الرئيسي.', { cause: error });
+  }
+}
+
+export async function authenticateWithCredentials(
+  usernameInput: string,
+  passwordInput: string
+): Promise<PublicAccount | null> {
+  try {
+    const cleanUsername = normalizeUsername(usernameInput);
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+
+    // Check configured ADMIN_PASSCODE override first for admin login
+    if (envPasscode.length > 0 && safeEqualString(passwordInput, envPasscode)) {
+      const admins = await db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.role, 'admin'))
+        .limit(1);
+
+      if (admins.length > 0) {
+        const adminRow = admins[0];
+        if (cleanUsername === adminRow.username || cleanUsername === 'admin') {
+          return toPublicAccount(adminRow);
+        }
+      } else if (cleanUsername === 'admin' || cleanUsername.length >= 3) {
+        const [createdAdmin] = await db
+          .insert(accounts)
+          .values({
+            username: cleanUsername || 'admin',
+            fullName: 'إدارة المؤسسة',
+            role: 'admin',
+            subject: 'الإدارة',
+            passwordHash: hashPassword(envPasscode),
+            isActive: true,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (createdAdmin) {
+          return toPublicAccount(createdAdmin);
+        }
+      }
+    }
+
+    const rows = await db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.username, cleanUsername))
+      .limit(1);
+
+    const account = rows[0];
+    if (!account || !account.isActive) return null;
+
+    const valid = verifyPassword(passwordInput, account.passwordHash);
+    if (!valid) return null;
+
+    return toPublicAccount(account);
+  } catch (error) {
+    console.error('Database query failed in authenticateWithCredentials:', error);
+    throw new Error('تعذر التحقق من بيانات الدخول.', { cause: error });
+  }
+}
+
+export async function getActiveAccountById(
+  id: number
+): Promise<PublicAccount | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.isActive, true)))
+      .limit(1);
+    return rows[0] ? toPublicAccount(rows[0]) : null;
+  } catch (error) {
+    console.error('Database query failed in getActiveAccountById:', error);
+    throw new Error('تعذر جلب بيانات الحساب.', { cause: error });
+  }
+}
+
+export async function listTeacherAccounts() {
+  try {
+    const teacherRows = await db
+      .select({
+        id: accounts.id,
+        username: accounts.username,
+        fullName: accounts.fullName,
+        role: accounts.role,
+        subject: accounts.subject,
+        isActive: accounts.isActive,
+        createdAt: accounts.createdAt,
+      })
+      .from(accounts)
+      .where(eq(accounts.role, 'teacher'))
+      .orderBy(asc(accounts.fullName));
+
+    const classRows = await db
+      .select({
+        id: classes.id,
+        name: classes.name,
+        teacherAccountId: classes.teacherAccountId,
+      })
+      .from(classes);
+
+    return teacherRows.map((t) => {
+      const assignedClasses = classRows.filter(
+        (c) => c.teacherAccountId === t.id
+      );
+      return {
+        ...t,
+        assignedClassesCount: assignedClasses.length,
+        assignedClassNames: assignedClasses.map((c) => c.name),
+      };
+    });
+  } catch (error) {
+    console.error('Database query failed in listTeacherAccounts:', error);
+    throw new Error('تعذر جلب قائمة حسابات الأساتذة.', { cause: error });
+  }
+}
+
+export async function createTeacherAccount(input: {
+  username: string;
+  fullName: string;
+  subject?: string;
+  password: string;
+}) {
+  try {
+    const cleanUsername = normalizeUsername(input.username);
+    const cleanName = input.fullName.trim();
+    if (cleanUsername.length < 3 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
+      return {
+        error:
+          'اسم المستخدم يجب أن يكون بالإنجليزية (3 أحرف على الأقل، حروف وأرقام فقط).',
+      };
+    }
+    if (cleanName.length < 2) {
+      return { error: 'يرجى إدخال الاسم الكامل للأستاذ.' };
+    }
+    if (input.password.length < 4) {
+      return { error: 'كلمة المرور يجب أن تكون 4 أحرف على الأقل.' };
+    }
+
+    const existing = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.username, cleanUsername))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return { error: 'اسم المستخدم مستخدم مسبقاً، اختر اسماً آخر.' };
+    }
+
+    const [created] = await db
+      .insert(accounts)
+      .values({
+        username: cleanUsername,
+        fullName: cleanName,
+        role: 'teacher',
+        subject: (input.subject || '').trim(),
+        passwordHash: hashPassword(input.password),
+        isActive: true,
+      })
+      .returning();
+
+    return { account: toPublicAccount(created) };
+  } catch (error) {
+    console.error('Database query failed in createTeacherAccount:', error);
+    throw new Error('تعذر إنشاء حساب الأستاذ.', { cause: error });
+  }
+}
+
+export async function updateTeacherAccount(
+  teacherId: number,
+  input: {
+    fullName?: string;
+    subject?: string;
+    password?: string;
+    isActive?: boolean;
+  }
+) {
+  try {
+    const existingRows = await db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, teacherId), eq(accounts.role, 'teacher')))
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      return null;
+    }
+
+    const updates: Partial<typeof accounts.$inferInsert> = {};
+    if (input.fullName !== undefined && input.fullName.trim().length >= 2) {
+      updates.fullName = input.fullName.trim();
+    }
+    if (input.subject !== undefined) {
+      updates.subject = input.subject.trim();
+    }
+    if (input.isActive !== undefined) {
+      updates.isActive = Boolean(input.isActive);
+    }
+    if (input.password && input.password.trim().length >= 4) {
+      updates.passwordHash = hashPassword(input.password.trim());
+    }
+
+    const [updated] = await db
+      .update(accounts)
+      .set(updates)
+      .where(eq(accounts.id, teacherId))
+      .returning();
+
+    // Sync teacherName on assigned classes if fullName changed
+    if (updates.fullName) {
+      await db
+        .update(classes)
+        .set({ teacherName: updates.fullName })
+        .where(eq(classes.teacherAccountId, teacherId));
+    }
+
+    return toPublicAccount(updated);
+  } catch (error) {
+    console.error('Database query failed in updateTeacherAccount:', error);
+    throw new Error('تعذر تحديث بيانات الأستاذ.', { cause: error });
+  }
+}
+
+export async function deleteTeacherAccount(teacherId: number) {
+  try {
+    const existingRows = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, teacherId), eq(accounts.role, 'teacher')))
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      return false;
+    }
+
+    await db.delete(accounts).where(eq(accounts.id, teacherId));
+    return true;
+  } catch (error) {
+    console.error('Database query failed in deleteTeacherAccount:', error);
+    throw new Error('تعذر حذف حساب الأستاذ.', { cause: error });
+  }
+}

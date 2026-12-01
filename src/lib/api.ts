@@ -1,0 +1,148 @@
+import type { AttendanceLogItem } from '../types.ts';
+
+let inMemoryAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  inMemoryAuthToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return inMemoryAuthToken;
+}
+
+export async function apiRequest<T>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  if (inMemoryAuthToken) {
+    headers.set('Authorization', `Bearer ${inMemoryAuthToken}`);
+  }
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    credentials: 'include',
+    headers,
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || 'تعذر تنفيذ العملية، يرجى المحاولة مجدداً.');
+  }
+  return data as T;
+}
+
+export const STATUS_LABELS: Record<string, string> = {
+  present: 'حاضر',
+  absent: 'غائب',
+  late: 'متأخر',
+  excused: 'غائب مبرر',
+};
+
+export const PERIOD_OPTIONS = [
+  '08:00 - 09:00',
+  '09:00 - 10:00',
+  '10:15 - 11:15',
+  '11:15 - 12:15',
+  '14:00 - 15:00',
+  '15:00 - 16:00',
+];
+
+export const MIDDLE_SCHOOL_GRADES = [
+  'الأولى متوسط',
+  'الثانية متوسط',
+  'الثالثة متوسط',
+  'الرابعة متوسط',
+];
+
+export const MIDDLE_SCHOOL_SUBJECTS = [
+  'الرياضيات',
+  'اللغة العربية',
+  'الفيزياء والتكنولوجيا',
+  'العلوم الطبيعية',
+  'اللغة الفرنسية',
+  'اللغة الإنجليزية',
+  'التاريخ والجغرافيا',
+  'التربية الإسلامية',
+  'التربية المدنية',
+  'الإعلام الآلي',
+  'التربية البدنية',
+];
+
+export function formatArabicDate(dateStr: string): string {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(`${dateStr}T00:00:00`);
+    return new Intl.DateTimeFormat('ar-DZ', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(d);
+  } catch {
+    return dateStr;
+  }
+}
+
+export function formatShortDay(dateStr: string): string {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(`${dateStr}T00:00:00`);
+    return new Intl.DateTimeFormat('ar-DZ', {
+      weekday: 'short',
+    }).format(d);
+  } catch {
+    return dateStr;
+  }
+}
+
+export function exportLogsToCsv(logs: AttendanceLogItem[], filename: string) {
+  const headers = [
+    'التاريخ',
+    'الحصة',
+    'الرمز',
+    'اسم التلميذ',
+    'القسم',
+    'المادة',
+    'الحالة',
+    'التبرير / الملاحظة',
+    'هاتف الولي',
+    'مسجل من طرف',
+  ];
+
+  const escapeCell = (val: string) => {
+    const str = String(val || '').replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  const rows = logs.map((log) =>
+    [
+      log.date,
+      log.period,
+      log.studentCode,
+      log.studentName,
+      log.className,
+      log.subject,
+      STATUS_LABELS[log.status] || log.status,
+      log.justification,
+      log.guardianPhone,
+      log.recordedByName,
+    ]
+      .map(escapeCell)
+      .join(',')
+  );
+
+  const csvContent =
+    '\uFEFF' + [headers.map(escapeCell).join(','), ...rows].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
