@@ -1,104 +1,94 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Context, MiddlewareHandler } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { verifySessionToken } from '../lib/auth-crypto.ts';
-import { getActiveAccountById, PublicAccount } from '../db/accounts.ts';
+import { getActiveAccountById, type PublicAccount } from '../db/accounts.ts';
+import type { WorkerDbEnv } from '../db/index.ts';
 
 export const SESSION_COOKIE_NAME = 'hader_session';
 
-export interface AuthRequest extends Request {
-  account?: PublicAccount;
+export interface WorkerBindings extends WorkerDbEnv {
+  ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
-function extractCookieToken(cookieHeader: string | undefined): string | null {
-  if (!cookieHeader) return null;
-  const parts = cookieHeader.split(';');
-  for (const part of parts) {
-    const idx = part.indexOf('=');
-    if (idx === -1) continue;
-    const key = part.slice(0, idx).trim();
-    if (key === SESSION_COOKIE_NAME) {
-      const val = part.slice(idx + 1).trim();
-      return val ? decodeURIComponent(val) : null;
-    }
-  }
-  return null;
-}
+export type AppVariables = {
+  account: PublicAccount;
+};
 
-function isHttpsRequest(req: Request): boolean {
-  const proto = req.headers['x-forwarded-proto'];
-  if (typeof proto === 'string' && proto.split(',')[0].trim() === 'https') {
+export type AppEnv = {
+  Bindings: WorkerBindings;
+  Variables: AppVariables;
+};
+
+function isHttpsRequest(c: Context<AppEnv>): boolean {
+  const forwardedProto = c.req.header('x-forwarded-proto');
+  if (
+    typeof forwardedProto === 'string' &&
+    forwardedProto.split(',')[0].trim() === 'https'
+  ) {
     return true;
   }
-  return req.secure;
+  try {
+    return new URL(c.req.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
-export function setSessionCookie(req: Request, res: Response, token: string) {
-  const isHttps = isHttpsRequest(req);
-  res.cookie(SESSION_COOKIE_NAME, token, {
+export function setSessionCookie(c: Context<AppEnv>, token: string) {
+  const isHttps = isHttpsRequest(c);
+  setCookie(c, SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     path: '/',
-    maxAge: 1000 * 60 * 60 * 24,
-    sameSite: isHttps ? 'none' : 'lax',
+    maxAge: 60 * 60 * 24, // 24 hours in seconds
+    sameSite: isHttps ? 'None' : 'Lax',
     secure: isHttps,
   });
 }
 
-export function clearSessionCookie(req: Request, res: Response) {
-  const isHttps = isHttpsRequest(req);
-  res.clearCookie(SESSION_COOKIE_NAME, {
-    httpOnly: true,
+export function clearSessionCookie(c: Context<AppEnv>) {
+  const isHttps = isHttpsRequest(c);
+  deleteCookie(c, SESSION_COOKIE_NAME, {
     path: '/',
-    sameSite: isHttps ? 'none' : 'lax',
+    sameSite: isHttps ? 'None' : 'Lax',
     secure: isHttps,
   });
 }
 
-export const requireAuth = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  const authHeader = req.headers.authorization;
+export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const authHeader = c.req.header('authorization');
   const bearerToken =
     authHeader && authHeader.startsWith('Bearer ')
-      ? authHeader.split('Bearer ')[1]
+      ? authHeader.slice('Bearer '.length).trim()
       : null;
-  const token = bearerToken || extractCookieToken(req.headers.cookie);
+  const cookieToken = getCookie(c, SESSION_COOKIE_NAME) || null;
+  const token = bearerToken || cookieToken;
 
   if (!token) {
-    res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
-    return;
+    return c.json({ error: 'يرجى تسجيل الدخول أولاً.' }, 401);
   }
 
-  const payload = verifySessionToken(token);
+  const payload = verifySessionToken(token, c.env);
   if (!payload) {
-    res.status(401).json({ error: 'جلسة الدخول منتهية أو غير صالحة.' });
-    return;
+    return c.json({ error: 'جلسة الدخول منتهية أو غير صالحة.' }, 401);
   }
 
   try {
     const account = await getActiveAccountById(payload.accountId);
     if (!account) {
-      res.status(401).json({ error: 'الحساب غير موجود أو تم تعطيله.' });
-      return;
+      return c.json({ error: 'الحساب غير موجود أو تم تعطيله.' }, 401);
     }
-    req.account = account;
-    next();
+    c.set('account', account);
+    await next();
   } catch (error) {
     console.error('Error verifying account session:', error);
-    res.status(500).json({ error: 'تعذر التحقق من الجلسة.' });
+    return c.json({ error: 'تعذر التحقق من الجلسة.' }, 500);
   }
 };
 
-export const requireAdmin = (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  if (!req.account || req.account.role !== 'admin') {
-    res
-      .status(403)
-      .json({ error: 'هذه العملية متاحة لحساب الإدارة فقط.' });
-    return;
+export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const account = c.get('account');
+  if (!account || account.role !== 'admin') {
+    return c.json({ error: 'هذه العملية متاحة لحساب الإدارة فقط.' }, 403);
   }
-  next();
+  await next();
 };

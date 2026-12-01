@@ -1,6 +1,6 @@
-import { isNeonConfigured, pool } from './index.ts';
+import { getRequestDbHelpers } from './index.ts';
 
-let schemaReadyPromise: Promise<void> | null = null;
+let schemaVerifiedInIsolate = false;
 
 const NEON_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS "school_settings" (
@@ -92,20 +92,28 @@ const NEON_SCHEMA_STATEMENTS = [
 ];
 
 export async function ensureNeonSchemaReady(): Promise<void> {
-  if (!isNeonConfigured()) {
+  if (schemaVerifiedInIsolate) {
     return;
   }
 
-  if (!schemaReadyPromise) {
-    schemaReadyPromise = (async () => {
-      for (const ddl of NEON_SCHEMA_STATEMENTS) {
-        await pool.query(ddl);
-      }
-    })().catch((err) => {
-      schemaReadyPromise = null;
-      throw err;
-    });
+  const { queryRaw, isNeonTarget } = getRequestDbHelpers();
+  if (!isNeonTarget) {
+    schemaVerifiedInIsolate = true;
+    return;
   }
 
-  await schemaReadyPromise;
+  // Fast read-only check so existing Neon databases with data are never touched unnecessarily
+  const check = await queryRaw(
+    `SELECT to_regclass('public.accounts') AS accounts_tbl, to_regclass('public.school_settings') AS settings_tbl;`
+  );
+  const row = check.rows[0];
+  if (row?.accounts_tbl && row?.settings_tbl) {
+    schemaVerifiedInIsolate = true;
+    return;
+  }
+
+  for (const ddl of NEON_SCHEMA_STATEMENTS) {
+    await queryRaw(ddl);
+  }
+  schemaVerifiedInIsolate = true;
 }

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { db } from './index.ts';
+import { getDb } from './index.ts';
 import { users } from './schema.ts';
 
 export async function getOrCreateUser(
@@ -8,6 +8,7 @@ export async function getOrCreateUser(
   fullName: string = ''
 ) {
   try {
+    const db = getDb();
     const cleanName = fullName.trim() || email.split('@')[0] || 'مستخدم';
     const result = await db
       .insert(users)
@@ -37,6 +38,7 @@ export async function getOrCreateUser(
 
 export async function getUserByUid(uid: string) {
   try {
+    const db = getDb();
     const rows = await db.select().from(users).where(eq(users.uid, uid));
     return rows[0] || null;
   } catch (error) {

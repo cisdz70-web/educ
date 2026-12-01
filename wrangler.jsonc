@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "educ",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  }
+  // Optional: To use Cloudflare Hyperdrive with Neon PostgreSQL, create a Hyperdrive config
+  // (`npx wrangler hyperdrive create educ-neon --connection-string="<NEON_CONNECTION_STRING>"`)
+  // and uncomment the block below with your Hyperdrive ID:
+  // "hyperdrive": [
+  //   {
+  //     "binding": "HYPERDRIVE",
+  //     "id": "REPLACE_WITH_YOUR_HYPERDRIVE_ID"
+  //   }
+  // ]
+}

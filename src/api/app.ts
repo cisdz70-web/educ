@@ -1,0 +1,600 @@
+import { Hono } from 'hono';
+import {
+  clearSessionCookie,
+  requireAdmin,
+  requireAuth,
+  setSessionCookie,
+  type AppEnv,
+  type WorkerBindings,
+} from '../middleware/auth.ts';
+import { signSessionToken } from '../lib/auth-crypto.ts';
+import { runWithWorkerDb } from '../db/index.ts';
+import { ensureNeonSchemaReady } from '../db/bootstrap-schema.ts';
+import {
+  authenticateWithCredentials,
+  bootstrapAdminAccount,
+  createTeacherAccount,
+  deleteTeacherAccount,
+  getAuthBootstrapStatus,
+  listTeacherAccounts,
+  updateTeacherAccount,
+} from '../db/accounts.ts';
+import {
+  addStudentsToClass,
+  createClassRecord,
+  deleteClassRecord,
+  deleteStudentRecord,
+  getAnalyticsSummary,
+  getAttendanceLogs,
+  getAttendanceSessionRoster,
+  getAuthorizedClasses,
+  getClassStudentsWithStats,
+  seedSampleSchoolData,
+  submitAttendanceSession,
+  updateAbsenceAlertThreshold,
+  updateAttendanceRecordEntry,
+  updateClassRecord,
+} from '../db/queries.ts';
+
+export type { WorkerBindings };
+
+function resolveCorsOrigin(
+  requestOrigin: string | undefined,
+  allowedOriginsRaw: string | undefined
+): string {
+  const raw = (allowedOriginsRaw || '').trim();
+  if (!raw) {
+    return '*';
+  }
+  const allowList = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (requestOrigin && allowList.includes(requestOrigin)) {
+    return requestOrigin;
+  }
+  return allowList[0] || '*';
+}
+
+export function createApiApp() {
+  const app = new Hono<AppEnv>();
+
+  app.onError((err, c) => {
+    console.error('Unhandled API error:', err);
+    return c.json(
+      { error: err?.message || 'حدث خطأ غير متوقع في الخادم.' },
+      500
+    );
+  });
+
+  // CORS for external Teacher mobile apps and decoupled frontends
+  app.use('/api/*', async (c, next) => {
+    const allowedOrigin = resolveCorsOrigin(
+      c.req.header('origin'),
+      c.env?.ALLOWED_ORIGINS ?? process.env.ALLOWED_ORIGINS
+    );
+    c.header('Access-Control-Allow-Origin', allowedOrigin);
+    if (allowedOrigin !== '*') {
+      c.header('Vary', 'Origin');
+    }
+    c.header(
+      'Access-Control-Allow-Methods',
+      'GET, POST, PATCH, DELETE, OPTIONS'
+    );
+    c.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+    if (c.req.method === 'OPTIONS') {
+      return c.body(null, 204);
+    }
+    await next();
+  });
+
+  app.get('/api/health', (c) => {
+    return c.json({ ok: true });
+  });
+
+  // Scope per-request DB connection (Hyperdrive / Neon / local fallback) and ensure schema
+  app.use('/api/*', async (c, next) => {
+    if (c.req.path === '/api/health') {
+      await next();
+      return;
+    }
+
+    return runWithWorkerDb(c.env || {}, async () => {
+      try {
+        await ensureNeonSchemaReady();
+      } catch (error) {
+        console.error('Failed to prepare Neon database schema:', error);
+        return c.json(
+          {
+            error:
+              'تعذر الاتصال بقاعدة بيانات Neon، يرجى التحقق من إعدادات الربط.',
+          },
+          503
+        );
+      }
+      await next();
+    });
+  });
+
+  // Public auth status & login / first-run admin bootstrap
+  app.get('/api/auth/status', async (c) => {
+    try {
+      const status = await getAuthBootstrapStatus();
+      return c.json(status);
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر التحقق من الحالة' },
+        500
+      );
+    }
+  });
+
+  app.post('/api/auth/setup-admin', async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { username, fullName, password } = body || {};
+      if (!username || !fullName || !password) {
+        return c.json(
+          { error: 'يرجى إدخال اسم المستخدم والاسم الكامل وكلمة المرور.' },
+          400
+        );
+      }
+      const result = await bootstrapAdminAccount({
+        username: String(username),
+        fullName: String(fullName),
+        password: String(password),
+      });
+      if ('error' in result) {
+        return c.json({ error: result.error }, 400);
+      }
+      const token = signSessionToken(
+        {
+          accountId: result.account.id,
+          username: result.account.username,
+          role: result.account.role,
+        },
+        c.env
+      );
+      setSessionCookie(c, token);
+      return c.json({ token, account: result.account }, 201);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر إنشاء الحساب' }, 500);
+    }
+  });
+
+  app.post('/api/auth/login', async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { username, password } = body || {};
+      if (!username || !password) {
+        return c.json(
+          { error: 'يرجى إدخال اسم المستخدم وكلمة المرور.' },
+          400
+        );
+      }
+      const account = await authenticateWithCredentials(
+        String(username),
+        String(password)
+      );
+      if (!account) {
+        return c.json(
+          { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' },
+          401
+        );
+      }
+      const token = signSessionToken(
+        {
+          accountId: account.id,
+          username: account.username,
+          role: account.role,
+        },
+        c.env
+      );
+      setSessionCookie(c, token);
+      return c.json({ token, account });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر تسجيل الدخول' }, 500);
+    }
+  });
+
+  app.post('/api/auth/logout', (c) => {
+    clearSessionCookie(c);
+    return c.json({ success: true });
+  });
+
+  app.get('/api/me', requireAuth, (c) => {
+    return c.json({ account: c.get('account') });
+  });
+
+  // Teacher Accounts Management (Admin only)
+  app.get('/api/teachers', requireAuth, requireAdmin, async (c) => {
+    try {
+      const teachers = await listTeacherAccounts();
+      return c.json({ teachers });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب حسابات الأساتذة' },
+        500
+      );
+    }
+  });
+
+  app.post('/api/teachers', requireAuth, requireAdmin, async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { username, fullName, subject, password } = body || {};
+      if (!username || !fullName || !password) {
+        return c.json(
+          {
+            error: 'يرجى إدخال اسم المستخدم والاسم الكامل وكلمة المرور للأستاذ.',
+          },
+          400
+        );
+      }
+      const result = await createTeacherAccount({
+        username: String(username),
+        fullName: String(fullName),
+        subject: subject ? String(subject) : '',
+        password: String(password),
+      });
+      if ('error' in result) {
+        return c.json({ error: result.error }, 400);
+      }
+      return c.json({ teacher: result.account }, 201);
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر إنشاء حساب الأستاذ' },
+        500
+      );
+    }
+  });
+
+  app.patch('/api/teachers/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const teacherId = Number(c.req.param('id'));
+      if (!Number.isInteger(teacherId) || teacherId <= 0) {
+        return c.json({ error: 'معرّف الأستاذ غير صالح.' }, 400);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const updated = await updateTeacherAccount(teacherId, body || {});
+      if (!updated) {
+        return c.json({ error: 'حساب الأستاذ غير موجود.' }, 404);
+      }
+      return c.json({ teacher: updated });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر تحديث حساب الأستاذ' },
+        500
+      );
+    }
+  });
+
+  app.delete('/api/teachers/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const teacherId = Number(c.req.param('id'));
+      if (!Number.isInteger(teacherId) || teacherId <= 0) {
+        return c.json({ error: 'معرّف الأستاذ غير صالح.' }, 400);
+      }
+      const deleted = await deleteTeacherAccount(teacherId);
+      if (!deleted) {
+        return c.json({ error: 'حساب الأستاذ غير موجود.' }, 404);
+      }
+      return c.json({ success: true });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر حذف حساب الأستاذ' },
+        500
+      );
+    }
+  });
+
+  // Classes
+  app.get('/api/classes', requireAuth, async (c) => {
+    try {
+      const data = await getAuthorizedClasses(c.get('account'));
+      return c.json({ classes: data });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'حدث خطأ في الخادم' }, 500);
+    }
+  });
+
+  app.post('/api/classes', requireAuth, requireAdmin, async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { name, gradeLevel, subject, room, teacherAccountId, teacherName } =
+        body || {};
+      if (!name || !gradeLevel || !subject) {
+        return c.json(
+          { error: 'يرجى إدخال اسم القسم والمستوى والمادة.' },
+          400
+        );
+      }
+      const created = await createClassRecord({
+        name: String(name),
+        gradeLevel: String(gradeLevel),
+        subject: String(subject),
+        room: room ? String(room) : '',
+        teacherAccountId:
+          teacherAccountId !== undefined &&
+          teacherAccountId !== null &&
+          teacherAccountId !== ''
+            ? Number(teacherAccountId)
+            : null,
+        teacherName: teacherName ? String(teacherName) : '',
+      });
+      return c.json({ classItem: created }, 201);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر إنشاء القسم' }, 500);
+    }
+  });
+
+  app.patch('/api/classes/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const classId = Number(c.req.param('id'));
+      if (!Number.isInteger(classId) || classId <= 0) {
+        return c.json({ error: 'معرّف القسم غير صالح.' }, 400);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const updated = await updateClassRecord(classId, {
+        ...(body.name !== undefined ? { name: String(body.name) } : {}),
+        ...(body.gradeLevel !== undefined
+          ? { gradeLevel: String(body.gradeLevel) }
+          : {}),
+        ...(body.subject !== undefined
+          ? { subject: String(body.subject) }
+          : {}),
+        ...(body.room !== undefined ? { room: String(body.room) } : {}),
+        ...(body.teacherName !== undefined
+          ? { teacherName: String(body.teacherName) }
+          : {}),
+        ...(body.teacherAccountId !== undefined
+          ? {
+              teacherAccountId:
+                body.teacherAccountId === null || body.teacherAccountId === ''
+                  ? null
+                  : Number(body.teacherAccountId),
+            }
+          : {}),
+      });
+      if (!updated) {
+        return c.json({ error: 'القسم غير موجود.' }, 404);
+      }
+      return c.json({ classItem: updated });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر تحديث القسم' }, 500);
+    }
+  });
+
+  app.delete('/api/classes/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const classId = Number(c.req.param('id'));
+      if (!Number.isInteger(classId) || classId <= 0) {
+        return c.json({ error: 'معرّف القسم غير صالح.' }, 400);
+      }
+      const deleted = await deleteClassRecord(classId);
+      if (!deleted) {
+        return c.json({ error: 'القسم غير موجود.' }, 404);
+      }
+      return c.json({ success: true });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر حذف القسم' }, 500);
+    }
+  });
+
+  // Students
+  app.get('/api/classes/:id/students', requireAuth, async (c) => {
+    try {
+      const classId = Number(c.req.param('id'));
+      if (!Number.isInteger(classId) || classId <= 0) {
+        return c.json({ error: 'معرّف القسم غير صالح.' }, 400);
+      }
+      const result = await getClassStudentsWithStats(classId, c.get('account'));
+      if (!result) {
+        return c.json({ error: 'غير مصرح بالوصول إلى هذا القسم.' }, 403);
+      }
+      return c.json(result);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر جلب التلاميذ' }, 500);
+    }
+  });
+
+  app.post(
+    '/api/classes/:id/students',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const classId = Number(c.req.param('id'));
+        if (!Number.isInteger(classId) || classId <= 0) {
+          return c.json({ error: 'معرّف القسم غير صالح.' }, 400);
+        }
+        const body = await c.req.json().catch(() => ({}));
+        const items = Array.isArray(body?.students) ? body.students : [body];
+        if (!items.length || !items[0]?.fullName) {
+          return c.json({ error: 'يرجى إدخال اسم التلميذ.' }, 400);
+        }
+        const created = await addStudentsToClass(classId, items);
+        if (!created) {
+          return c.json({ error: 'القسم غير موجود.' }, 404);
+        }
+        return c.json({ students: created }, 201);
+      } catch (error: any) {
+        return c.json({ error: error.message || 'تعذر إضافة التلاميذ' }, 500);
+      }
+    }
+  );
+
+  app.delete('/api/students/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const studentId = Number(c.req.param('id'));
+      if (!Number.isInteger(studentId) || studentId <= 0) {
+        return c.json({ error: 'معرّف التلميذ غير صالح.' }, 400);
+      }
+      const deleted = await deleteStudentRecord(studentId);
+      if (!deleted) {
+        return c.json({ error: 'التلميذ غير موجود.' }, 404);
+      }
+      return c.json({ success: true });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر حذف التلميذ' }, 500);
+    }
+  });
+
+  // Attendance roll-call session
+  app.get('/api/attendance/session', requireAuth, async (c) => {
+    try {
+      const classId = Number(c.req.query('classId'));
+      const date = String(
+        c.req.query('date') || new Date().toISOString().slice(0, 10)
+      );
+      const period = String(c.req.query('period') || '08:00 - 09:00');
+      if (!Number.isInteger(classId) || classId <= 0) {
+        return c.json({ error: 'يرجى اختيار القسم.' }, 400);
+      }
+      const data = await getAttendanceSessionRoster(
+        classId,
+        date,
+        period,
+        c.get('account')
+      );
+      if (!data) {
+        return c.json({ error: 'غير مصرح بالوصول إلى هذا القسم.' }, 403);
+      }
+      return c.json(data);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر جلب الحصة' }, 500);
+    }
+  });
+
+  app.post('/api/attendance/session', requireAuth, async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { classId, date, period, subject, notes, entries } = body || {};
+      const parsedClassId = Number(classId);
+      if (
+        !Number.isInteger(parsedClassId) ||
+        parsedClassId <= 0 ||
+        !date ||
+        !period ||
+        !Array.isArray(entries)
+      ) {
+        return c.json({ error: 'بيانات ورقة الغياب غير مكتملة.' }, 400);
+      }
+      const result = await submitAttendanceSession(
+        {
+          classId: parsedClassId,
+          date: String(date),
+          period: String(period),
+          subject: subject ? String(subject) : undefined,
+          notes: notes ? String(notes) : '',
+          entries,
+        },
+        c.get('account')
+      );
+      if (!result) {
+        return c.json(
+          { error: 'غير مصرح بتسجيل الغياب لهذا القسم.' },
+          403
+        );
+      }
+      return c.json(result);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر حفظ ورقة الغياب' }, 500);
+    }
+  });
+
+  // Attendance logs & justification updates
+  app.get('/api/attendance/logs', requireAuth, async (c) => {
+    try {
+      const rawClassId = c.req.query('classId');
+      const classId = rawClassId ? Number(rawClassId) : undefined;
+      const date = c.req.query('date') || undefined;
+      const status = c.req.query('status') || undefined;
+      const search = c.req.query('search') || undefined;
+
+      const logs = await getAttendanceLogs(
+        { classId, date, status, search },
+        c.get('account')
+      );
+      return c.json({ logs });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب سجل الغيابات' },
+        500
+      );
+    }
+  });
+
+  app.patch('/api/attendance/records/:id', requireAuth, async (c) => {
+    try {
+      const recordId = Number(c.req.param('id'));
+      if (!Number.isInteger(recordId) || recordId <= 0) {
+        return c.json({ error: 'معرّف السجل غير صالح.' }, 400);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const updated = await updateAttendanceRecordEntry(
+        recordId,
+        body || {},
+        c.get('account')
+      );
+      if (!updated) {
+        return c.json({ error: 'غير مصرح بتعديل هذا السجل.' }, 403);
+      }
+      return c.json({ record: updated });
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر تحديث السجل' }, 500);
+    }
+  });
+
+  // Analytics
+  app.get('/api/analytics', requireAuth, async (c) => {
+    try {
+      const todayDate = String(
+        c.req.query('date') || new Date().toISOString().slice(0, 10)
+      );
+      const analytics = await getAnalyticsSummary(c.get('account'), todayDate);
+      return c.json(analytics);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر جلب الإحصائيات' }, 500);
+    }
+  });
+
+  // Threshold alert settings (Admin only)
+  app.patch(
+    '/api/settings/alert-threshold',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const body = await c.req.json().catch(() => ({}));
+        const raw = Number(body?.threshold);
+        if (!Number.isFinite(raw) || raw < 1 || raw > 30) {
+          return c.json(
+            { error: 'يجب أن تكون عتبة التنبيه رقماً صحيحاً بين 1 و 30.' },
+            400
+          );
+        }
+        const saved = await updateAbsenceAlertThreshold(raw);
+        return c.json({ alertThreshold: saved });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر تحديث عتبة التنبيه' },
+          500
+        );
+      }
+    }
+  );
+
+  // Sample data seeding (Admin only)
+  app.post('/api/seed-sample', requireAuth, requireAdmin, async (c) => {
+    try {
+      const result = await seedSampleSchoolData(c.get('account'));
+      return c.json(result);
+    } catch (error: any) {
+      return c.json({ error: error.message || 'تعذر تعبئة البيانات' }, 500);
+    }
+  });
+
+  return app;
+}

@@ -2,6 +2,11 @@ import type { AttendanceLogItem } from '../types.ts';
 
 let inMemoryAuthToken: string | null = null;
 
+export function getApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
+  return configured.trim().replace(/\/+$/, '');
+}
+
 export function setAuthToken(token: string | null) {
   inMemoryAuthToken = token;
 }
@@ -22,9 +27,12 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(url, {
+  const baseUrl = getApiBaseUrl();
+  const targetUrl = url.startsWith('http') ? url : `${baseUrl}${url}`;
+
+  const response = await fetch(targetUrl, {
     ...options,
-    credentials: 'include',
+    credentials: baseUrl ? 'omit' : 'same-origin',
     headers,
   });
 

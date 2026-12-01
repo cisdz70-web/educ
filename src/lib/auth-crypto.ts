@@ -1,20 +1,31 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
+import type { WorkerDbEnv } from '../db/index.ts';
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
-function getSessionSecret(): string {
-  const configured = process.env.SESSION_SECRET?.trim();
+function getSessionSecret(env?: WorkerDbEnv): string {
+  const configured = (
+    env?.SESSION_SECRET ??
+    process.env.SESSION_SECRET ??
+    ''
+  ).trim();
   if (configured && configured.length >= 16) {
     return configured;
   }
-  const dbPass =
-    process.env.NEON_PASSWORD?.trim() || process.env.SQL_PASSWORD?.trim();
-  if (dbPass) {
+
+  const secretMaterial =
+    (env?.NEON_PASSWORD ?? process.env.NEON_PASSWORD)?.trim() ||
+    (env?.DATABASE_URL ?? process.env.DATABASE_URL)?.trim() ||
+    env?.HYPERDRIVE?.connectionString?.trim() ||
+    (env?.SQL_PASSWORD ?? process.env.SQL_PASSWORD)?.trim();
+
+  if (secretMaterial) {
     return crypto
-      .createHmac('sha256', dbPass)
+      .createHmac('sha256', secretMaterial)
       .update('hader-session-secret-v1')
       .digest('hex');
   }
+
   return EPHEMERAL_FALLBACK_SECRET;
 }
 
@@ -52,11 +63,14 @@ export interface SessionTokenPayload {
   exp: number;
 }
 
-export function signSessionToken(payload: {
-  accountId: number;
-  username: string;
-  role: string;
-}): string {
+export function signSessionToken(
+  payload: {
+    accountId: number;
+    username: string;
+    role: string;
+  },
+  env?: WorkerDbEnv
+): string {
   const fullPayload: SessionTokenPayload = {
     ...payload,
     exp: Date.now() + 1000 * 60 * 60 * 24, // 24 hours
@@ -65,14 +79,15 @@ export function signSessionToken(payload: {
     'base64url'
   );
   const sig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', getSessionSecret(env))
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
 }
 
 export function verifySessionToken(
-  token: string
+  token: string,
+  env?: WorkerDbEnv
 ): SessionTokenPayload | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -80,7 +95,7 @@ export function verifySessionToken(
   if (!encoded || !sig) return null;
 
   const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', getSessionSecret(env))
     .update(encoded)
     .digest('base64url');
 

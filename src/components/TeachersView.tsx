@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TeacherAccountItem } from '../types.ts';
-import { apiRequest, MIDDLE_SCHOOL_SUBJECTS } from '../lib/api.ts';
+import { apiRequest, getApiBaseUrl, MIDDLE_SCHOOL_SUBJECTS } from '../lib/api.ts';
 
 interface TeachersViewProps {
   teachers: TeacherAccountItem[];
@@ -106,8 +106,10 @@ export function TeachersView({
     }
   };
 
+  const resolvedApiBaseUrl = getApiBaseUrl() || window.location.origin;
+
   const buildAiStudioIntegrationSpec = () => {
-    const baseUrl = window.location.origin;
+    const baseUrl = resolvedApiBaseUrl;
     return [
       `اربط تطبيق الأساتذة بهذا الخادم المركزي لقاعدة البيانات:`,
       `Base URL: ${baseUrl}`,
@@ -443,14 +445,14 @@ export function TeachersView({
                   type="text"
                   readOnly
                   dir="ltr"
-                  value={window.location.origin}
+                  value={resolvedApiBaseUrl}
                   className="flex-1 px-3 py-2 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg text-left"
                 />
                 <button
                   type="button"
                   onClick={async () => {
                     try {
-                      await navigator.clipboard.writeText(window.location.origin);
+                      await navigator.clipboard.writeText(resolvedApiBaseUrl);
                       setCopiedBaseUrl(true);
                       setTimeout(() => setCopiedBaseUrl(false), 2000);
                     } catch {

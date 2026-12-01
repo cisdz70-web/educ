@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { db } from './index.ts';
+import { getDb } from './index.ts';
 import {
   accounts,
   attendanceRecords,
@@ -21,6 +21,7 @@ const VALID_STATUSES: ReadonlySet<string> = new Set([
 
 export async function getAuthorizedClasses(account: PublicAccount) {
   try {
+    const db = getDb();
     const classRows =
       account.role === 'admin'
         ? await db.select().from(classes).orderBy(desc(classes.createdAt))
@@ -89,6 +90,7 @@ export async function verifyClassAccess(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const rows = await db
       .select()
       .from(classes)
@@ -119,6 +121,7 @@ export async function createClassRecord(input: {
   teacherName?: string;
 }) {
   try {
+    const db = getDb();
     let resolvedTeacherId: number | null = null;
     let resolvedTeacherName = (input.teacherName || '').trim();
 
@@ -166,6 +169,7 @@ export async function updateClassRecord(
   }
 ) {
   try {
+    const db = getDb();
     const existingRows = await db
       .select()
       .from(classes)
@@ -218,6 +222,7 @@ export async function updateClassRecord(
 
 export async function deleteClassRecord(classId: number) {
   try {
+    const db = getDb();
     const rows = await db
       .select({ id: classes.id })
       .from(classes)
@@ -240,6 +245,7 @@ export async function getClassStudentsWithStats(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const classItem = await verifyClassAccess(classId, account);
     if (!classItem) return null;
 
@@ -303,6 +309,7 @@ export async function addStudentsToClass(
   }>
 ) {
   try {
+    const db = getDb();
     const classRows = await db
       .select({ id: classes.id })
       .from(classes)
@@ -345,6 +352,7 @@ export async function addStudentsToClass(
 
 export async function deleteStudentRecord(studentId: number) {
   try {
+    const db = getDb();
     const rows = await db
       .select({ id: students.id })
       .from(students)
@@ -366,6 +374,7 @@ export async function getAttendanceSessionRoster(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const classItem = await verifyClassAccess(classId, account);
     if (!classItem) return null;
 
@@ -441,6 +450,7 @@ export async function submitAttendanceSession(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const classItem = await verifyClassAccess(input.classId, account);
     if (!classItem) return null;
 
@@ -533,6 +543,7 @@ export async function getAttendanceLogs(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const authClasses = await getAuthorizedClasses(account);
     if (authClasses.length === 0) return [];
 
@@ -601,6 +612,7 @@ export async function updateAttendanceRecordEntry(
   account: PublicAccount
 ) {
   try {
+    const db = getDb();
     const rows = await db
       .select()
       .from(attendanceRecords)
@@ -637,6 +649,7 @@ export async function updateAttendanceRecordEntry(
 
 export async function getAbsenceAlertThreshold(): Promise<number> {
   try {
+    const db = getDb();
     const rows = await db
       .select()
       .from(schoolSettings)
@@ -653,6 +666,7 @@ export async function updateAbsenceAlertThreshold(
   threshold: number
 ): Promise<number> {
   try {
+    const db = getDb();
     const clamped = Math.max(1, Math.min(30, Math.round(threshold)));
     const existing = await db
       .select()
@@ -695,6 +709,7 @@ export async function getAnalyticsSummary(
   todayDate: string
 ) {
   try {
+    const db = getDb();
     const alertThreshold = await getAbsenceAlertThreshold();
     const authClasses = await getAuthorizedClasses(account);
     if (authClasses.length === 0) {
@@ -957,6 +972,7 @@ export async function getAnalyticsSummary(
 
 export async function seedSampleSchoolData(adminAccount: PublicAccount) {
   try {
+    const db = getDb();
     const existing = await db.select({ id: classes.id }).from(classes).limit(1);
     if (existing.length > 0) {
       return { alreadySeeded: true, createdClasses: 0 };

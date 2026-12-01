@@ -1,23 +1,64 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  drizzle as drizzlePg,
+  type NodePgDatabase,
+} from 'drizzle-orm/node-postgres';
+import { drizzle as drizzleNeon } from 'drizzle-orm/neon-serverless';
+import { Pool as NeonPool } from '@neondatabase/serverless';
+import { Pool as PgPool } from 'pg';
 import * as schema from './schema.ts';
 
+export type AppDatabase = NodePgDatabase<typeof schema>;
+
+export interface WorkerDbEnv {
+  HYPERDRIVE?: { connectionString: string };
+  DATABASE_URL?: string;
+  NEON_HOST?: string;
+  NEON_DB_NAME?: string;
+  NEON_USER?: string;
+  NEON_PASSWORD?: string;
+  SQL_HOST?: string;
+  SQL_USER?: string;
+  SQL_PASSWORD?: string;
+  SQL_DB_NAME?: string;
+  ADMIN_PASSCODE?: string;
+  SESSION_SECRET?: string;
+  ALLOWED_ORIGINS?: string;
+}
+
+interface RequestDbContext {
+  db: AppDatabase;
+  queryRaw: (sql: string) => Promise<{ rows: Record<string, unknown>[] }>;
+  isNeonTarget: boolean;
+  adminPasscode: string;
+}
+
+const requestDbStorage = new AsyncLocalStorage<RequestDbContext>();
+
 declare global {
-  var _postgresPool: Pool | undefined;
+  var _postgresPool: PgPool | undefined;
   var _postgresMode: 'neon' | 'cloudsql' | undefined;
 }
 
-export function isNeonConfigured(): boolean {
+export function isNeonConfigured(env?: WorkerDbEnv): boolean {
+  const host = (env?.NEON_HOST ?? process.env.NEON_HOST)?.trim();
+  const user = (env?.NEON_USER ?? process.env.NEON_USER)?.trim();
+  const password = (env?.NEON_PASSWORD ?? process.env.NEON_PASSWORD)?.trim();
+  const database = (env?.NEON_DB_NAME ?? process.env.NEON_DB_NAME)?.trim();
+  const dbUrl = (env?.DATABASE_URL ?? process.env.DATABASE_URL)?.trim();
+  const hyperdrive = env?.HYPERDRIVE?.connectionString?.trim();
+
   return Boolean(
-    process.env.NEON_HOST?.trim() &&
-      process.env.NEON_USER?.trim() &&
-      process.env.NEON_PASSWORD?.trim() &&
-      process.env.NEON_DB_NAME?.trim()
+    hyperdrive || dbUrl || (host && user && password && database)
   );
 }
 
 export const createPool = () => {
-  const useNeon = isNeonConfigured();
+  const host = process.env.NEON_HOST?.trim();
+  const user = process.env.NEON_USER?.trim();
+  const password = process.env.NEON_PASSWORD?.trim();
+  const database = process.env.NEON_DB_NAME?.trim();
+  const useNeon = Boolean(host && user && password && database);
   const desiredMode = useNeon ? 'neon' : 'cloudsql';
 
   if (!global._postgresPool || global._postgresMode !== desiredMode) {
@@ -26,17 +67,17 @@ export const createPool = () => {
     }
 
     global._postgresPool = useNeon
-      ? new Pool({
-          host: process.env.NEON_HOST!.trim(),
-          user: process.env.NEON_USER!.trim(),
-          password: process.env.NEON_PASSWORD!.trim(),
-          database: process.env.NEON_DB_NAME!.trim(),
+      ? new PgPool({
+          host,
+          user,
+          password,
+          database,
           port: 5432,
           ssl: { rejectUnauthorized: true },
           max: 10,
           connectionTimeoutMillis: 15000,
         })
-      : new Pool({
+      : new PgPool({
           host: process.env.SQL_HOST,
           user: process.env.SQL_USER,
           password: process.env.SQL_PASSWORD,
@@ -54,6 +95,135 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-export const pool = createPool();
+let cachedNodeDb: AppDatabase | null = null;
 
-export const db = drizzle(pool, { schema });
+export function getDb(): AppDatabase {
+  const store = requestDbStorage.getStore();
+  if (store) {
+    return store.db;
+  }
+  if (!cachedNodeDb) {
+    cachedNodeDb = drizzlePg(createPool(), { schema });
+  }
+  return cachedNodeDb;
+}
+
+export function getRequestAdminPasscode(): string {
+  const store = requestDbStorage.getStore();
+  if (store) {
+    return store.adminPasscode;
+  }
+  return process.env.ADMIN_PASSCODE?.trim() || '';
+}
+
+export function getRequestDbHelpers(): {
+  queryRaw: (sql: string) => Promise<{ rows: Record<string, unknown>[] }>;
+  isNeonTarget: boolean;
+} {
+  const store = requestDbStorage.getStore();
+  if (store) {
+    return {
+      queryRaw: store.queryRaw,
+      isNeonTarget: store.isNeonTarget,
+    };
+  }
+  const nodePool = createPool();
+  return {
+    queryRaw: async (sql: string) => {
+      const result = await nodePool.query(sql);
+      return { rows: result.rows as Record<string, unknown>[] };
+    },
+    isNeonTarget: isNeonConfigured(),
+  };
+}
+
+export async function runWithWorkerDb<T>(
+  env: WorkerDbEnv,
+  fn: () => Promise<T>
+): Promise<T> {
+  const adminPasscode = (
+    env.ADMIN_PASSCODE ??
+    process.env.ADMIN_PASSCODE ??
+    ''
+  ).trim();
+
+  // 1. Cloudflare Hyperdrive binding (recommended for Cloudflare Workers + Neon)
+  const hyperdriveUrl = env.HYPERDRIVE?.connectionString?.trim();
+  if (hyperdriveUrl) {
+    const requestPool = new PgPool({
+      connectionString: hyperdriveUrl,
+      max: 5,
+    });
+    const db = drizzlePg(requestPool, { schema });
+    try {
+      return await requestDbStorage.run(
+        {
+          db,
+          queryRaw: async (sql: string) => {
+            const res = await requestPool.query(sql);
+            return { rows: res.rows as Record<string, unknown>[] };
+          },
+          isNeonTarget: true,
+          adminPasscode,
+        },
+        fn
+      );
+    } finally {
+      await requestPool.end().catch(() => undefined);
+    }
+  }
+
+  // 2. Direct Neon Serverless driver over WebSocket/HTTPS (Cloudflare Workers without Hyperdrive)
+  const neonHost = (env.NEON_HOST ?? process.env.NEON_HOST)?.trim();
+  const neonUser = (env.NEON_USER ?? process.env.NEON_USER)?.trim();
+  const neonPassword = (env.NEON_PASSWORD ?? process.env.NEON_PASSWORD)?.trim();
+  const neonDbName = (env.NEON_DB_NAME ?? process.env.NEON_DB_NAME)?.trim();
+  const databaseUrl = (env.DATABASE_URL ?? process.env.DATABASE_URL)?.trim();
+
+  if ((neonHost && neonUser && neonPassword && neonDbName) || databaseUrl) {
+    const requestPool = databaseUrl
+      ? new NeonPool({ connectionString: databaseUrl })
+      : new NeonPool({
+          host: neonHost,
+          user: neonUser,
+          password: neonPassword,
+          database: neonDbName,
+          port: 5432,
+          ssl: true,
+        });
+
+    const db = drizzleNeon(requestPool, { schema }) as unknown as AppDatabase;
+    try {
+      return await requestDbStorage.run(
+        {
+          db,
+          queryRaw: async (sql: string) => {
+            const res = await requestPool.query(sql);
+            return { rows: res.rows as Record<string, unknown>[] };
+          },
+          isNeonTarget: true,
+          adminPasscode,
+        },
+        fn
+      );
+    } finally {
+      await requestPool.end().catch(() => undefined);
+    }
+  }
+
+  // 3. Fallback for local Node.js preview inside AI Studio (Cloud SQL pool)
+  const nodePool = createPool();
+  const nodeDb = getDb();
+  return requestDbStorage.run(
+    {
+      db: nodeDb,
+      queryRaw: async (sql: string) => {
+        const res = await nodePool.query(sql);
+        return { rows: res.rows as Record<string, unknown>[] };
+      },
+      isNeonTarget: false,
+      adminPasscode,
+    },
+    fn
+  );
+}

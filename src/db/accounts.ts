@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { db } from './index.ts';
+import { getDb, getRequestAdminPasscode } from './index.ts';
 import { accounts, classes } from './schema.ts';
 import {
   hashPassword,
@@ -35,13 +35,14 @@ function toPublicAccount(row: typeof accounts.$inferSelect): PublicAccount {
 
 export async function getAuthBootstrapStatus() {
   try {
+    const db = getDb();
     const admins = await db
       .select({ id: accounts.id, username: accounts.username })
       .from(accounts)
       .where(eq(accounts.role, 'admin'))
       .limit(1);
 
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    const envPasscode = getRequestAdminPasscode();
     return {
       hasAdmin: admins.length > 0,
       hasEnvPasscode: envPasscode.length > 0,
@@ -58,7 +59,8 @@ export async function bootstrapAdminAccount(input: {
   password: string;
 }) {
   try {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    const db = getDb();
+    const envPasscode = getRequestAdminPasscode();
     if (envPasscode.length > 0) {
       return { error: 'تم تفعيل رمز الإدارة عبر متغيرات البيئة مسبقاً.' };
     }
@@ -114,8 +116,9 @@ export async function authenticateWithCredentials(
   passwordInput: string
 ): Promise<PublicAccount | null> {
   try {
+    const db = getDb();
     const cleanUsername = normalizeUsername(usernameInput);
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim() || '';
+    const envPasscode = getRequestAdminPasscode();
 
     // Check configured ADMIN_PASSCODE override first for admin login
     if (envPasscode.length > 0 && safeEqualString(passwordInput, envPasscode)) {
@@ -172,6 +175,7 @@ export async function getActiveAccountById(
   id: number
 ): Promise<PublicAccount | null> {
   try {
+    const db = getDb();
     const rows = await db
       .select()
       .from(accounts)
@@ -186,6 +190,7 @@ export async function getActiveAccountById(
 
 export async function listTeacherAccounts() {
   try {
+    const db = getDb();
     const teacherRows = await db
       .select({
         id: accounts.id,
@@ -231,6 +236,7 @@ export async function createTeacherAccount(input: {
   password: string;
 }) {
   try {
+    const db = getDb();
     const cleanUsername = normalizeUsername(input.username);
     const cleanName = input.fullName.trim();
     if (cleanUsername.length < 3 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
@@ -285,6 +291,7 @@ export async function updateTeacherAccount(
   }
 ) {
   try {
+    const db = getDb();
     const existingRows = await db
       .select()
       .from(accounts)
@@ -332,6 +339,7 @@ export async function updateTeacherAccount(
 
 export async function deleteTeacherAccount(teacherId: number) {
   try {
+    const db = getDb();
     const existingRows = await db
       .select({ id: accounts.id })
       .from(accounts)

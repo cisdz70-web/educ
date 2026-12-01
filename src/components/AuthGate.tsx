@@ -29,8 +29,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/status')
-      .then((res) => res.json())
+    apiRequest<{ hasAdmin: boolean; hasEnvPasscode: boolean }>(
+      '/api/auth/status'
+    )
       .then((data) => {
         if (!active) return;
         setHasAdmin(Boolean(data.hasAdmin));
