@@ -92,7 +92,7 @@ export async function bootstrapAdminAccount(input: {
           fullName: cleanName,
           role: 'admin',
           subject: 'الإدارة',
-          passwordHash: hashPassword(input.password),
+          passwordHash: await hashPassword(input.password),
           isActive: true,
         })
         .returning();
@@ -121,7 +121,10 @@ export async function authenticateWithCredentials(
     const envPasscode = getRequestAdminPasscode();
 
     // Check configured ADMIN_PASSCODE override first for admin login
-    if (envPasscode.length > 0 && safeEqualString(passwordInput, envPasscode)) {
+    if (
+      envPasscode.length > 0 &&
+      (await safeEqualString(passwordInput, envPasscode))
+    ) {
       const admins = await db
         .select()
         .from(accounts)
@@ -141,7 +144,7 @@ export async function authenticateWithCredentials(
             fullName: 'إدارة المؤسسة',
             role: 'admin',
             subject: 'الإدارة',
-            passwordHash: hashPassword(envPasscode),
+            passwordHash: await hashPassword(envPasscode),
             isActive: true,
           })
           .onConflictDoNothing()
@@ -161,7 +164,7 @@ export async function authenticateWithCredentials(
     const account = rows[0];
     if (!account || !account.isActive) return null;
 
-    const valid = verifyPassword(passwordInput, account.passwordHash);
+    const valid = await verifyPassword(passwordInput, account.passwordHash);
     if (!valid) return null;
 
     return toPublicAccount(account);
@@ -269,7 +272,7 @@ export async function createTeacherAccount(input: {
         fullName: cleanName,
         role: 'teacher',
         subject: (input.subject || '').trim(),
-        passwordHash: hashPassword(input.password),
+        passwordHash: await hashPassword(input.password),
         isActive: true,
       })
       .returning();
@@ -313,7 +316,7 @@ export async function updateTeacherAccount(
       updates.isActive = Boolean(input.isActive);
     }
     if (input.password && input.password.trim().length >= 4) {
-      updates.passwordHash = hashPassword(input.password.trim());
+      updates.passwordHash = await hashPassword(input.password.trim());
     }
 
     const [updated] = await db

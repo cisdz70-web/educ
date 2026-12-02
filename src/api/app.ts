@@ -148,7 +148,7 @@ export function createApiApp() {
       if ('error' in result) {
         return c.json({ error: result.error }, 400);
       }
-      const token = signSessionToken(
+      const token = await signSessionToken(
         {
           accountId: result.account.id,
           username: result.account.username,
@@ -183,7 +183,7 @@ export function createApiApp() {
           401
         );
       }
-      const token = signSessionToken(
+      const token = await signSessionToken(
         {
           accountId: account.id,
           username: account.username,

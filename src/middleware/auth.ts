@@ -67,7 +67,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     return c.json({ error: 'يرجى تسجيل الدخول أولاً.' }, 401);
   }
 
-  const payload = verifySessionToken(token, c.env);
+  const payload = await verifySessionToken(token, c.env);
   if (!payload) {
     return c.json({ error: 'جلسة الدخول منتهية أو غير صالحة.' }, 401);
   }

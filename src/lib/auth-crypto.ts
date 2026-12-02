@@ -1,59 +1,220 @@
-import crypto from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import type { WorkerDbEnv } from '../db/index.ts';
 
-const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_PREFIX = 'pbkdf2_sha256';
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
-function getSessionSecret(env?: WorkerDbEnv): string {
+// Initialized lazily only at request time if no environment secret is configured (never in global scope).
+let lazyRuntimeFallbackSecret: string | null = null;
+
+function randomBytesWeb(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!hex || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+    return null;
+  }
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(input: string): Uint8Array | null {
+  if (!input || !/^[A-Za-z0-9_-]+$/.test(input)) {
+    return null;
+  }
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLength = (4 - (padded.length % 4)) % 4;
+  try {
+    const binary = atob(padded + '='.repeat(padLength));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+async function importHmacKey(
+  secretBytes: Uint8Array,
+  usages: KeyUsage[]
+): Promise<CryptoKey> {
+  return globalThis.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(secretBytes),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    usages
+  );
+}
+
+async function deriveSessionKey(env?: WorkerDbEnv): Promise<CryptoKey> {
   const configured = (
     env?.SESSION_SECRET ??
     process.env.SESSION_SECRET ??
     ''
   ).trim();
   if (configured && configured.length >= 16) {
-    return configured;
+    return importHmacKey(textEncoder.encode(configured), ['sign', 'verify']);
   }
 
   const secretMaterial =
     (env?.NEON_PASSWORD ?? process.env.NEON_PASSWORD)?.trim() ||
     (env?.DATABASE_URL ?? process.env.DATABASE_URL)?.trim() ||
     env?.HYPERDRIVE?.connectionString?.trim() ||
+    (env?.ADMIN_PASSCODE ?? process.env.ADMIN_PASSCODE)?.trim() ||
     (env?.SQL_PASSWORD ?? process.env.SQL_PASSWORD)?.trim();
 
   if (secretMaterial) {
-    return crypto
-      .createHmac('sha256', secretMaterial)
-      .update('hader-session-secret-v1')
-      .digest('hex');
+    const materialKey = await importHmacKey(
+      textEncoder.encode(secretMaterial),
+      ['sign']
+    );
+    const derivedRaw = await globalThis.crypto.subtle.sign(
+      'HMAC',
+      materialKey,
+      toArrayBuffer(textEncoder.encode('hader-session-secret-v1'))
+    );
+    return importHmacKey(new Uint8Array(derivedRaw), ['sign', 'verify']);
   }
 
-  return EPHEMERAL_FALLBACK_SECRET;
+  if (!lazyRuntimeFallbackSecret) {
+    lazyRuntimeFallbackSecret = bytesToHex(randomBytesWeb(32));
+  }
+  return importHmacKey(textEncoder.encode(lazyRuntimeFallbackSecret), [
+    'sign',
+    'verify',
+  ]);
 }
 
-export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+async function derivePbkdf2Bits(
+  password: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<Uint8Array> {
+  const baseKey = await globalThis.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(textEncoder.encode(password)),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      salt: toArrayBuffer(salt),
+      iterations,
+    },
+    baseKey,
+    256
+  );
+  return new Uint8Array(derived);
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytesWeb(16);
+  const derived = await derivePbkdf2Bits(password, salt, PBKDF2_ITERATIONS);
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  // New Web Crypto PBKDF2 format: pbkdf2_sha256$<iterations>$<saltHex>$<hashHex>
+  if (storedHash.startsWith(`${PBKDF2_PREFIX}$`)) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    const salt = hexToBytes(parts[2]);
+    const expected = hexToBytes(parts[3]);
+    if (
+      !Number.isInteger(iterations) ||
+      iterations <= 0 ||
+      iterations > PBKDF2_ITERATIONS ||
+      !salt ||
+      !expected
+    ) {
+      return false;
+    }
+    try {
+      const actual = await derivePbkdf2Bits(password, salt, iterations);
+      return constantTimeEqual(actual, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  // Legacy scrypt format (<saltHex>:<derivedHex>) preserved for existing Neon accounts
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   try {
-    const keyBuf = Buffer.from(keyHex, 'hex');
-    const derivedBuf = crypto.scryptSync(password, salt, 64);
-    if (keyBuf.length !== derivedBuf.length) return false;
-    return crypto.timingSafeEqual(keyBuf, derivedBuf);
+    const expected = hexToBytes(keyHex);
+    if (!expected) return false;
+    const derived = new Uint8Array(scryptSync(password, salt, 64));
+    return constantTimeEqual(expected, derived);
   } catch {
     return false;
   }
 }
 
-export function safeEqualString(a: string, b: string): boolean {
-  const hashA = crypto.createHash('sha256').update(a).digest();
-  const hashB = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(hashA, hashB);
+export async function safeEqualString(a: string, b: string): Promise<boolean> {
+  const [digestA, digestB] = await Promise.all([
+    globalThis.crypto.subtle.digest(
+      'SHA-256',
+      toArrayBuffer(textEncoder.encode(a))
+    ),
+    globalThis.crypto.subtle.digest(
+      'SHA-256',
+      toArrayBuffer(textEncoder.encode(b))
+    ),
+  ]);
+  return constantTimeEqual(new Uint8Array(digestA), new Uint8Array(digestB));
 }
 
 export interface SessionTokenPayload {
@@ -63,50 +224,57 @@ export interface SessionTokenPayload {
   exp: number;
 }
 
-export function signSessionToken(
+export async function signSessionToken(
   payload: {
     accountId: number;
     username: string;
     role: string;
   },
   env?: WorkerDbEnv
-): string {
+): Promise<string> {
   const fullPayload: SessionTokenPayload = {
     ...payload,
     exp: Date.now() + 1000 * 60 * 60 * 24, // 24 hours
   };
-  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString(
-    'base64url'
+  const encoded = bytesToBase64Url(
+    textEncoder.encode(JSON.stringify(fullPayload))
   );
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret(env))
-    .update(encoded)
-    .digest('base64url');
+  const key = await deriveSessionKey(env);
+  const sigRaw = await globalThis.crypto.subtle.sign(
+    'HMAC',
+    key,
+    toArrayBuffer(textEncoder.encode(encoded))
+  );
+  const sig = bytesToBase64Url(new Uint8Array(sigRaw));
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(
+export async function verifySessionToken(
   token: string,
   env?: WorkerDbEnv
-): SessionTokenPayload | null {
+): Promise<SessionTokenPayload | null> {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
 
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret(env))
-    .update(encoded)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig, 'utf8');
-  const expectedBuf = Buffer.from(expectedSig, 'utf8');
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  const sigBytes = base64UrlToBytes(sig);
+  if (!sigBytes) return null;
 
   try {
+    const key = await deriveSessionKey(env);
+    const validSig = await globalThis.crypto.subtle.verify(
+      'HMAC',
+      key,
+      toArrayBuffer(sigBytes),
+      toArrayBuffer(textEncoder.encode(encoded))
+    );
+    if (!validSig) return null;
+
+    const payloadBytes = base64UrlToBytes(encoded);
+    if (!payloadBytes) return null;
     const parsed = JSON.parse(
-      Buffer.from(encoded, 'base64url').toString('utf8')
+      textDecoder.decode(payloadBytes)
     ) as SessionTokenPayload;
     if (!parsed || typeof parsed.accountId !== 'number') return null;
     if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return null;
