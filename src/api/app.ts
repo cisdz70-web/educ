@@ -71,7 +71,8 @@ export function createApiApp() {
   app.use('/api/*', async (c, next) => {
     const allowedOrigin = resolveCorsOrigin(
       c.req.header('origin'),
-      c.env?.ALLOWED_ORIGINS ?? process.env.ALLOWED_ORIGINS
+      c.env?.ALLOWED_ORIGINS ??
+        (typeof process !== 'undefined' ? process.env?.ALLOWED_ORIGINS : undefined)
     );
     c.header('Access-Control-Allow-Origin', allowedOrigin);
     if (allowedOrigin !== '*') {
@@ -100,21 +101,22 @@ export function createApiApp() {
       return;
     }
 
-    return runWithWorkerDb(c.env || {}, async () => {
-      try {
+    try {
+      return await runWithWorkerDb(c.env || {}, async () => {
         await ensureNeonSchemaReady();
-      } catch (error) {
-        console.error('Failed to prepare Neon database schema:', error);
-        return c.json(
-          {
-            error:
-              'تعذر الاتصال بقاعدة بيانات Neon، يرجى التحقق من إعدادات الربط.',
-          },
-          503
-        );
-      }
-      await next();
-    });
+        await next();
+      });
+    } catch (error: any) {
+      console.error('Database initialization error:', error);
+      return c.json(
+        {
+          error:
+            error?.message ||
+            'تعذر الاتصال بقاعدة بيانات Neon، يرجى التحقق من إعدادات الربط.',
+        },
+        503
+      );
+    }
   });
 
   // Public auth status & login / first-run admin bootstrap

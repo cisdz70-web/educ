@@ -92,22 +92,35 @@ async function importHmacKey(
   );
 }
 
+function getEnvValue(
+  env: WorkerDbEnv | undefined,
+  key: keyof WorkerDbEnv
+): string {
+  const fromBinding = env?.[key];
+  if (typeof fromBinding === 'string' && fromBinding.trim()) {
+    return fromBinding.trim();
+  }
+  if (typeof process !== 'undefined' && process.env) {
+    const fromProcess = process.env[key];
+    if (typeof fromProcess === 'string' && fromProcess.trim()) {
+      return fromProcess.trim();
+    }
+  }
+  return '';
+}
+
 async function deriveSessionKey(env?: WorkerDbEnv): Promise<CryptoKey> {
-  const configured = (
-    env?.SESSION_SECRET ??
-    process.env.SESSION_SECRET ??
-    ''
-  ).trim();
+  const configured = getEnvValue(env, 'SESSION_SECRET');
   if (configured && configured.length >= 16) {
     return importHmacKey(textEncoder.encode(configured), ['sign', 'verify']);
   }
 
   const secretMaterial =
-    (env?.NEON_PASSWORD ?? process.env.NEON_PASSWORD)?.trim() ||
-    (env?.DATABASE_URL ?? process.env.DATABASE_URL)?.trim() ||
+    getEnvValue(env, 'NEON_PASSWORD') ||
+    getEnvValue(env, 'DATABASE_URL') ||
     env?.HYPERDRIVE?.connectionString?.trim() ||
-    (env?.ADMIN_PASSCODE ?? process.env.ADMIN_PASSCODE)?.trim() ||
-    (env?.SQL_PASSWORD ?? process.env.SQL_PASSWORD)?.trim();
+    getEnvValue(env, 'ADMIN_PASSCODE') ||
+    getEnvValue(env, 'SQL_PASSWORD');
 
   if (secretMaterial) {
     const materialKey = await importHmacKey(
