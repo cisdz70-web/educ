@@ -1,13 +1,15 @@
-import { scryptSync } from 'node:crypto';
+import * as scryptJsModule from 'scrypt-js';
 import type { WorkerDbEnv } from '../db/index.ts';
 
 const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_PREFIX = 'pbkdf2_sha256';
+const LEGACY_SCRYPT_N = 16384;
+const LEGACY_SCRYPT_R = 8;
+const LEGACY_SCRYPT_P = 1;
+const LEGACY_SCRYPT_KEYLEN = 64;
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
-
-// Initialized lazily only at request time if no environment secret is configured (never in global scope).
-let lazyRuntimeFallbackSecret: string | null = null;
 
 function randomBytesWeb(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
@@ -120,13 +122,9 @@ async function deriveSessionKey(env?: WorkerDbEnv): Promise<CryptoKey> {
     return importHmacKey(new Uint8Array(derivedRaw), ['sign', 'verify']);
   }
 
-  if (!lazyRuntimeFallbackSecret) {
-    lazyRuntimeFallbackSecret = bytesToHex(randomBytesWeb(32));
-  }
-  return importHmacKey(textEncoder.encode(lazyRuntimeFallbackSecret), [
-    'sign',
-    'verify',
-  ]);
+  throw new Error(
+    'SESSION_SECRET غير مضبوط في متغيرات البيئة (Cloudflare Worker Secrets).'
+  );
 }
 
 async function derivePbkdf2Bits(
@@ -164,7 +162,7 @@ export async function verifyPassword(
   password: string,
   storedHash: string
 ): Promise<boolean> {
-  // New Web Crypto PBKDF2 format: pbkdf2_sha256$<iterations>$<saltHex>$<hashHex>
+  // Web Crypto PBKDF2 format: pbkdf2_sha256$<iterations>$<saltHex>$<hashHex>
   if (storedHash.startsWith(`${PBKDF2_PREFIX}$`)) {
     const parts = storedHash.split('$');
     if (parts.length !== 4) return false;
@@ -188,15 +186,31 @@ export async function verifyPassword(
     }
   }
 
-  // Legacy scrypt format (<saltHex>:<derivedHex>) preserved for existing Neon accounts
+  // Legacy scrypt format (<saltHex>:<derivedHex>) verified via Workers-compatible scrypt-js
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   try {
     const expected = hexToBytes(keyHex);
-    if (!expected) return false;
-    const derived = new Uint8Array(scryptSync(password, salt, 64));
+    if (!expected || expected.length !== LEGACY_SCRYPT_KEYLEN) return false;
+    const scryptFn =
+      typeof scryptJsModule.scrypt === 'function'
+        ? scryptJsModule.scrypt
+        : (
+            scryptJsModule as unknown as {
+              default?: { scrypt?: typeof scryptJsModule.scrypt };
+            }
+          ).default?.scrypt;
+    if (!scryptFn) return false;
+    const derived = await scryptFn(
+      textEncoder.encode(password),
+      textEncoder.encode(salt),
+      LEGACY_SCRYPT_N,
+      LEGACY_SCRYPT_R,
+      LEGACY_SCRYPT_P,
+      LEGACY_SCRYPT_KEYLEN
+    );
     return constantTimeEqual(expected, derived);
   } catch {
     return false;
