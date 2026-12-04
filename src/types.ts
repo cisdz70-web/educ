@@ -107,6 +107,7 @@ export interface RosterEntry {
   recordId: number | null;
   status: AttendanceStatus;
   justification: string;
+  isJustified?: boolean;
 }
 
 export interface AttendanceLogItem {
@@ -203,5 +204,21 @@ export interface AnalyticsSummary {
     late: number;
     excused: number;
     attendanceRate: number;
+  }>;
+  pendingJustifications: Array<{
+    recordId: number;
+    sessionId: number;
+    studentId: number;
+    studentName: string;
+    studentCode: string;
+    guardianName: string;
+    guardianPhone: string;
+    classId: number;
+    className: string;
+    date: string;
+    period: string;
+    status: AttendanceStatus;
+    justification: string;
+    recordedByName: string;
   }>;
 }

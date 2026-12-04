@@ -25,6 +25,7 @@ interface AbsenceLogsViewProps {
   initialSearch?: string;
   initialClassId?: number | null;
   initialDate?: string;
+  canJustify?: boolean;
   onDataUpdated: () => void;
 }
 
@@ -41,6 +42,7 @@ export function AbsenceLogsView({
   initialSearch = '',
   initialClassId = null,
   initialDate = '',
+  canJustify = true,
   onDataUpdated,
 }: AbsenceLogsViewProps) {
   const [logs, setLogs] = useState<AttendanceLogItem[]>([]);
@@ -279,14 +281,14 @@ export function AbsenceLogsView({
                 <th className="py-3 px-4">التبرير / الملاحظة</th>
                 <th className="py-3 px-4">مسجل من طرف</th>
                 <th className="py-3 px-4">هاتف الولي</th>
-                <th className="py-3 px-4 text-left">تعديل</th>
+                {canJustify && <th className="py-3 px-4 text-left">تعديل</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {loading ? (
                 [1, 2, 3, 4, 5].map((i) => (
                   <tr key={i}>
-                    <td colSpan={8} className="py-3.5 px-4">
+                    <td colSpan={canJustify ? 8 : 7} className="py-3.5 px-4">
                       <div className="h-5 bg-slate-100 rounded animate-pulse" />
                     </td>
                   </tr>
@@ -294,7 +296,7 @@ export function AbsenceLogsView({
               ) : logs.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={canJustify ? 8 : 7}
                     className="py-12 text-center text-sm text-slate-500"
                   >
                     لا توجد سجلات مطابقة لمعايير التصفية الحالية.
@@ -336,15 +338,17 @@ export function AbsenceLogsView({
                     <td className="py-3 px-4 text-xs text-slate-600 font-mono-num">
                       <span dir="ltr">{item.guardianPhone || '—'}</span>
                     </td>
-                    <td className="py-3 px-4 text-left">
-                      <button
-                        type="button"
-                        onClick={() => openEditor(item)}
-                        className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        تبرير / تعديل
-                      </button>
-                    </td>
+                    {canJustify && (
+                      <td className="py-3 px-4 text-left">
+                        <button
+                          type="button"
+                          onClick={() => openEditor(item)}
+                          className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          تبرير / تعديل
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

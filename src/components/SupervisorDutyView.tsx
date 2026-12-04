@@ -51,15 +51,10 @@ interface SupervisorDutyViewProps {
 }
 
 const STATUS_BUTTONS: Array<{
-  id: AttendanceStatus;
+  id: 'absent' | 'late';
   label: string;
   activeClass: string;
 }> = [
-  {
-    id: 'present',
-    label: 'حاضر',
-    activeClass: 'bg-teal-700 text-white border-teal-700',
-  },
   {
     id: 'absent',
     label: 'غائب',
@@ -69,11 +64,6 @@ const STATUS_BUTTONS: Array<{
     id: 'late',
     label: 'متأخر',
     activeClass: 'bg-amber-600 text-white border-amber-600',
-  },
-  {
-    id: 'excused',
-    label: 'مبرر',
-    activeClass: 'bg-sky-700 text-white border-sky-700',
   },
 ];
 
@@ -254,33 +244,33 @@ export function SupervisorDutyView({
 
   const updateStudentStatus = (
     studentId: number,
-    nextStatus: AttendanceStatus
+    targetStatus: 'absent' | 'late'
   ) => {
     setSessionSuccess(null);
     setRoster((prev) =>
-      prev.map((entry) =>
-        entry.student.id === studentId
-          ? { ...entry, status: nextStatus }
-          : entry
-      )
-    );
-  };
-
-  const updateStudentJustification = (studentId: number, value: string) => {
-    setSessionSuccess(null);
-    setRoster((prev) =>
-      prev.map((entry) =>
-        entry.student.id === studentId
-          ? { ...entry, justification: value }
-          : entry
-      )
+      prev.map((entry) => {
+        if (entry.student.id !== studentId) return entry;
+        // Justified records are managed in the Admin Dashboard
+        if (entry.status === 'excused') return entry;
+        const nextStatus: AttendanceStatus =
+          entry.status === targetStatus ? 'present' : targetStatus;
+        return {
+          ...entry,
+          status: nextStatus,
+          justification: nextStatus === 'present' ? '' : entry.justification,
+        };
+      })
     );
   };
 
   const markAllPresent = () => {
     setSessionSuccess(null);
     setRoster((prev) =>
-      prev.map((entry) => ({ ...entry, status: 'present', justification: '' }))
+      prev.map((entry) =>
+        entry.status === 'excused'
+          ? entry
+          : { ...entry, status: 'present', justification: '' }
+      )
     );
   };
 
@@ -313,11 +303,14 @@ export function SupervisorDutyView({
           notes: notes.trim(),
           isDutyCover: true,
           absentTeacherName: absentTeacherName.trim(),
-          entries: roster.map((entry) => ({
-            studentId: entry.student.id,
-            status: entry.status,
-            justification: entry.justification,
-          })),
+          entries: roster
+            .filter((entry) => entry.status !== 'present')
+            .map((entry) => ({
+              studentId: entry.student.id,
+              status: entry.status,
+              justification:
+                entry.status === 'excused' ? entry.justification : '',
+            })),
         }),
       });
 
@@ -449,12 +442,12 @@ export function SupervisorDutyView({
       `- GET ${baseUrl}/api/classes -> يُرجع تلقائياً جميع أقسام المتوسطة ليختار مشرف التربية أي قسم.`,
       `- GET ${baseUrl}/api/staff/teachers -> يُرجع قائمة الأساتذة لاختيار أو اقتراح الأستاذ الغائب: { "teachers": [{ "id", "fullName", "subject" }] }`,
       ``,
-      `3) جلب تلاميذ القسم والحصة المختارة:`,
+      `3) جلب تلاميذ القسم والحصة المختارة (تظهر نتيجة التبرير المعتمدة من لوحة التحكم في status: "excused" و justification و isJustified):`,
       `GET ${baseUrl}/api/attendance/session?classId=<id>&date=YYYY-MM-DD&period=08:00%20-%2009:00`,
       ``,
-      `4) إرسال وحفظ ورقة المداومة (تصل تلقائياً إلى قسم المداومة وسجل الغيابات في الموقع):`,
+      `4) إرسال وحفظ ورقة المداومة (يكتفي مشرف التربية بتحديد الغائب absent أو المتأخر late فقط، وكل تلميذ غير محدد يُسجّل تلقائياً كحاضر present، بينما التبرير يتم من لوحة التحكم فقط):`,
       `POST ${baseUrl}/api/attendance/session`,
-      `Body JSON: { "classId": 1, "date": "YYYY-MM-DD", "period": "08:00 - 09:00", "subject": "...", "notes": "...", "isDutyCover": true, "absentTeacherName": "اسم الأستاذ الغائب", "entries": [{ "studentId": 1, "status": "present|absent|late|excused", "justification": "" }] }`,
+      `Body JSON: { "classId": 1, "date": "YYYY-MM-DD", "period": "08:00 - 09:00", "subject": "...", "notes": "...", "isDutyCover": true, "absentTeacherName": "اسم الأستاذ الغائب", "entries": [{ "studentId": 1, "status": "absent" }, { "studentId": 2, "status": "late" }] }`,
       ``,
       `5) جلب سجل المداومات المسجلة:`,
       `GET ${baseUrl}/api/duty-sessions`,
@@ -894,7 +887,7 @@ export function SupervisorDutyView({
           disabled={roster.length === 0 || loadingRoster}
           className="px-3 py-1.5 text-xs font-medium text-teal-800 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
         >
-          تحديد الجميع حاضر
+          تصفير التحديد (الجميع حاضر)
         </button>
       </div>
 
@@ -904,8 +897,8 @@ export function SupervisorDutyView({
             <tr className="border-b border-slate-200 bg-white text-xs font-medium text-slate-500">
               <th className="py-3 px-4 w-24">الرمز</th>
               <th className="py-3 px-4">اسم التلميذ</th>
-              <th className="py-3 px-4">حالة الحضور</th>
-              <th className="py-3 px-4">ملاحظة / تبرير</th>
+              <th className="py-3 px-4">تحديد الغياب / التأخر</th>
+              <th className="py-3 px-4">نتيجة التبرير (من لوحة التحكم)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
@@ -947,6 +940,8 @@ export function SupervisorDutyView({
                       ? 'bg-rose-50/40'
                       : entry.status === 'late'
                       ? 'bg-amber-50/30'
+                      : entry.status === 'excused'
+                      ? 'bg-sky-50/30'
                       : 'hover:bg-slate-50/80'
                   }
                 >
@@ -967,46 +962,52 @@ export function SupervisorDutyView({
                     )}
                   </td>
                   <td className="py-3 px-4">
-                    <div className="inline-flex flex-wrap items-center gap-1.5">
-                      {STATUS_BUTTONS.map((btn) => {
-                        const isSelected = entry.status === btn.id;
-                        return (
-                          <button
-                            key={btn.id}
-                            type="button"
-                            onClick={() =>
-                              updateStudentStatus(entry.student.id, btn.id)
-                            }
-                            aria-label={`${entry.student.fullName}: ${STATUS_LABELS[btn.id]}`}
-                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-                              isSelected
-                                ? btn.activeClass
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            }`}
-                          >
-                            {btn.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {entry.status === 'excused' ? (
+                      <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-md bg-sky-50 border border-sky-200 text-sky-800 whitespace-nowrap">
+                        مبرر (معتمد من لوحة التحكم)
+                      </span>
+                    ) : (
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
+                        {STATUS_BUTTONS.map((btn) => {
+                          const isSelected = entry.status === btn.id;
+                          return (
+                            <button
+                              key={btn.id}
+                              type="button"
+                              onClick={() =>
+                                updateStudentStatus(entry.student.id, btn.id)
+                              }
+                              aria-label={`${entry.student.fullName}: ${STATUS_LABELS[btn.id]}`}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                                isSelected
+                                  ? btn.activeClass
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {btn.label}
+                            </button>
+                          );
+                        })}
+                        {entry.status === 'present' && (
+                          <span className="text-[11px] font-medium text-teal-700 px-1.5">
+                            حاضر تلقائياً
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
-                  <td className="py-3 px-4">
-                    <input
-                      type="text"
-                      value={entry.justification}
-                      onChange={(e) =>
-                        updateStudentJustification(
-                          entry.student.id,
-                          e.target.value
-                        )
-                      }
-                      placeholder={
-                        entry.status === 'present'
-                          ? 'اختياري...'
-                          : 'سبب الغياب أو التأخر...'
-                      }
-                      className="w-full min-w-[160px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                    />
+                  <td className="py-3 px-4 text-xs">
+                    {entry.status === 'excused' ? (
+                      <span className="text-sky-800 font-medium">
+                        {entry.justification || 'تم تبرير الغياب من الإدارة'}
+                      </span>
+                    ) : entry.status === 'absent' || entry.status === 'late' ? (
+                      <span className="text-slate-500">
+                        بانتظار التبرير من لوحة التحكم
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
                   </td>
                 </tr>
               ))

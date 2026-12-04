@@ -699,26 +699,34 @@ export function createApiApp() {
     }
   });
 
-  app.patch('/api/attendance/records/:id', requireAuth, async (c) => {
-    try {
-      const recordId = Number(c.req.param('id'));
-      if (!Number.isInteger(recordId) || recordId <= 0) {
-        return c.json({ error: 'معرّف السجل غير صالح.' }, 400);
+  app.patch(
+    '/api/attendance/records/:id',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const recordId = Number(c.req.param('id'));
+        if (!Number.isInteger(recordId) || recordId <= 0) {
+          return c.json({ error: 'معرّف السجل غير صالح.' }, 400);
+        }
+        const body = await c.req.json().catch(() => ({}));
+        const updated = await updateAttendanceRecordEntry(
+          recordId,
+          body || {},
+          c.get('account')
+        );
+        if (!updated) {
+          return c.json(
+            { error: 'السجل غير موجود أو التبرير متاح للإدارة فقط.' },
+            404
+          );
+        }
+        return c.json({ record: updated });
+      } catch (error: any) {
+        return c.json({ error: error.message || 'تعذر تحديث السجل' }, 500);
       }
-      const body = await c.req.json().catch(() => ({}));
-      const updated = await updateAttendanceRecordEntry(
-        recordId,
-        body || {},
-        c.get('account')
-      );
-      if (!updated) {
-        return c.json({ error: 'غير مصرح بتعديل هذا السجل.' }, 403);
-      }
-      return c.json({ record: updated });
-    } catch (error: any) {
-      return c.json({ error: error.message || 'تعذر تحديث السجل' }, 500);
     }
-  });
+  );
 
   // Analytics
   app.get('/api/analytics', requireAuth, async (c) => {

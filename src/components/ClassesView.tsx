@@ -1,15 +1,25 @@
 import { useEffect, useState } from 'react';
 import {
+  Download,
   Edit3,
+  FileSpreadsheet,
   Plus,
   Smartphone,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import type { ClassItem, StudentItem, TeacherAccountItem } from '../types.ts';
 import { apiRequest, MIDDLE_SCHOOL_GRADES } from '../lib/api.ts';
+import {
+  downloadStudentTemplateExcel,
+  exportStudentsToCsv,
+  exportStudentsToExcel,
+  parseStudentSpreadsheet,
+  type ParsedStudentImportRow,
+} from '../lib/student-sheets.ts';
 
 interface ClassesViewProps {
   classes: ClassItem[];
@@ -44,12 +54,21 @@ export function ClassesView({
 
   // Add student modal
   const [showStudentModal, setShowStudentModal] = useState(false);
-  const [studentMode, setStudentMode] = useState<'single' | 'bulk'>('single');
+  const [studentMode, setStudentMode] = useState<'single' | 'bulk' | 'excel'>(
+    'single'
+  );
   const [stName, setStName] = useState('');
   const [stCode, setStCode] = useState('');
   const [stGuardian, setStGuardian] = useState('');
   const [stPhone, setStPhone] = useState('');
   const [bulkNames, setBulkNames] = useState('');
+  const [importedRows, setImportedRows] = useState<ParsedStudentImportRow[]>(
+    []
+  );
+  const [importFileName, setImportFileName] = useState('');
+  const [importFormat, setImportFormat] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [parsingFile, setParsingFile] = useState(false);
   const [savingStudent, setSavingStudent] = useState(false);
 
   useEffect(() => {
@@ -154,9 +173,56 @@ export function ClassesView({
     }
   };
 
+  const openAddStudentModal = (initialMode: 'single' | 'bulk' | 'excel' = 'single') => {
+    setStudentMode(initialMode);
+    setStName('');
+    setStCode('');
+    setStGuardian('');
+    setStPhone('');
+    setBulkNames('');
+    setImportedRows([]);
+    setImportFileName('');
+    setImportFormat('');
+    setImportError(null);
+    setParsingFile(false);
+    setShowStudentModal(true);
+  };
+
+  const handleSpreadsheetSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setParsingFile(true);
+    setImportError(null);
+    setImportedRows([]);
+    setImportFileName(file.name);
+    setImportFormat('');
+
+    try {
+      const result = await parseStudentSpreadsheet(file);
+      setImportedRows(result.rows);
+      setImportFormat(result.detectedFormat);
+    } catch (err: any) {
+      setImportError(
+        err?.message || 'تعذر قراءة الملف. تأكد من أنه ملف Excel أو CSV صالح.'
+      );
+    } finally {
+      setParsingFile(false);
+    }
+  };
+
   const handleAddStudents = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClassId) return;
+
+    if (studentMode === 'excel' && importedRows.length === 0) {
+      setImportError('يرجى اختيار ملف Excel أو CSV يحتوي على أسماء التلاميذ أولاً.');
+      return;
+    }
+
     setSavingStudent(true);
     setError(null);
     try {
@@ -172,12 +238,16 @@ export function ClassesView({
                 },
               ],
             }
-          : {
+          : studentMode === 'bulk'
+          ? {
               students: bulkNames
                 .split('\n')
                 .map((line) => line.trim())
                 .filter(Boolean)
                 .map((name) => ({ fullName: name })),
+            }
+          : {
+              students: importedRows,
             };
 
       await apiRequest(`/api/classes/${selectedClassId}/students`, {
@@ -189,6 +259,10 @@ export function ClassesView({
       setStGuardian('');
       setStPhone('');
       setBulkNames('');
+      setImportedRows([]);
+      setImportFileName('');
+      setImportFormat('');
+      setImportError(null);
       setShowStudentModal(false);
       await Promise.all([loadStudents(selectedClassId), onRefreshClasses()]);
     } catch (err: any) {
@@ -366,7 +440,39 @@ export function ClassesView({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowStudentModal(true)}
+                    onClick={() =>
+                      exportStudentsToExcel(students, selectedClass.name)
+                    }
+                    disabled={students.length === 0}
+                    className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    title="تصدير قائمة التلاميذ إلى ملف Excel"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
+                    <span>تصدير Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportStudentsToCsv(students, selectedClass.name)
+                    }
+                    disabled={students.length === 0}
+                    className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    title="تصدير قائمة التلاميذ إلى ملف CSV"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-600" />
+                    <span>تصدير CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAddStudentModal('excel')}
+                    className="px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>استيراد Excel / CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAddStudentModal('single')}
                     className="px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
@@ -424,10 +530,10 @@ export function ClassesView({
                             <span>لا يوجد تلاميذ في هذا القسم بعد.</span>
                             <button
                               type="button"
-                              onClick={() => setShowStudentModal(true)}
+                              onClick={() => openAddStudentModal('excel')}
                               className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
                             >
-                              إضافة قائمة التلاميذ الآن
+                              إضافة أو استيراد قائمة التلاميذ (Excel / CSV)
                             </button>
                           </div>
                         </td>
@@ -566,10 +672,10 @@ export function ClassesView({
         </div>
       )}
 
-      {/* Add Students Modal (Single or Bulk) */}
+      {/* Add Students Modal (Single, Bulk, or Excel/CSV Import) */}
       {showStudentModal && selectedClass && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -585,7 +691,7 @@ export function ClassesView({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => setStudentMode('single')}
@@ -607,6 +713,17 @@ export function ClassesView({
                 }`}
               >
                 لصق قائمة أسماء
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentMode('excel')}
+                className={`py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                  studentMode === 'excel'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                ملف Excel / CSV
               </button>
             </div>
 
@@ -666,7 +783,7 @@ export function ClassesView({
                     />
                   </div>
                 </>
-              ) : (
+              ) : studentMode === 'bulk' ? (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     أسماء التلاميذ (اسم واحد في كل سطر)
@@ -680,6 +797,105 @@ export function ClassesView({
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                   />
                 </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-slate-700 font-medium">
+                        اختر ملف Excel (`.xlsx` / `.xls`) أو `.csv`
+                      </div>
+                      <button
+                        type="button"
+                        onClick={downloadStudentTemplateExcel}
+                        className="px-2.5 py-1 text-[11px] font-medium text-teal-800 bg-white border border-teal-200 hover:bg-teal-50 rounded-md flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>تحميل نموذج Excel</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      يدعم الأعمدة العربية أو الفرنسية: الرمز، الاسم الكامل (أو
+                      اللقب + الاسم)، اسم ولي الأمر، وهاتف الولي.
+                    </p>
+                    <label className="flex items-center justify-center gap-2 px-4 py-3 border border-dashed border-slate-300 bg-white hover:border-teal-600 rounded-xl cursor-pointer transition-colors">
+                      <Upload className="w-4 h-4 text-teal-700" />
+                      <span className="text-xs font-semibold text-slate-800">
+                        {parsingFile
+                          ? 'جاري قراءة الملف...'
+                          : importFileName || 'انقر لاختيار ملف التلاميذ'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={handleSpreadsheetSelect}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {importError && (
+                    <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                      {importError}
+                    </div>
+                  )}
+
+                  {importedRows.length > 0 && (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="px-3 py-2 bg-teal-50 border-b border-teal-100 flex items-center justify-between text-xs text-teal-900">
+                        <span className="font-semibold">
+                          تمت قراءة {importedRows.length} تلميذ من ملف{' '}
+                          {importFormat}
+                        </span>
+                        <span className="text-[11px] text-teal-700">
+                          معاينة قبل الحفظ
+                        </span>
+                      </div>
+                      <div className="max-h-48 overflow-y-auto">
+                        <table className="w-full text-right text-xs border-collapse">
+                          <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0">
+                            <tr>
+                              <th className="py-2 px-3">#</th>
+                              <th className="py-2 px-3">الرمز</th>
+                              <th className="py-2 px-3">الاسم الكامل</th>
+                              <th className="py-2 px-3">ولي الأمر</th>
+                              <th className="py-2 px-3">الهاتف</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {importedRows.slice(0, 100).map((row, index) => (
+                              <tr key={`${row.fullName}-${index}`}>
+                                <td className="py-1.5 px-3 text-slate-400 tabular-nums">
+                                  {index + 1}
+                                </td>
+                                <td className="py-1.5 px-3 font-mono-num text-slate-600">
+                                  {row.studentCode || 'تلقائي'}
+                                </td>
+                                <td className="py-1.5 px-3 font-medium text-slate-900">
+                                  {row.fullName}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-600">
+                                  {row.guardianName || '—'}
+                                </td>
+                                <td
+                                  className="py-1.5 px-3 font-mono-num text-slate-600"
+                                  dir="ltr"
+                                >
+                                  {row.guardianPhone || '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {importedRows.length > 100 && (
+                        <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500">
+                          يتم عرض أول 100 تلميذ في المعاينة وسيتم استيراد كامل
+                          القائمة ({importedRows.length}).
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -692,10 +908,18 @@ export function ClassesView({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingStudent}
+                  disabled={
+                    savingStudent ||
+                    parsingFile ||
+                    (studentMode === 'excel' && importedRows.length === 0)
+                  }
                   className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
                 >
-                  {savingStudent ? 'جاري الإضافة...' : 'إضافة للقسم'}
+                  {savingStudent
+                    ? 'جاري الإضافة...'
+                    : studentMode === 'excel' && importedRows.length > 0
+                    ? `استيراد ${importedRows.length} تلميذ`
+                    : 'إضافة للقسم'}
                 </button>
               </div>
             </form>

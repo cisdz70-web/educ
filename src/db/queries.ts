@@ -459,11 +459,13 @@ export async function getAttendanceSessionRoster(
       session,
       roster: studentRows.map((student) => {
         const existing = recordMap.get(student.id);
+        const status = (existing?.status as AttendanceStatus) || 'present';
         return {
           student,
           recordId: existing?.id || null,
-          status: (existing?.status as AttendanceStatus) || 'present',
+          status,
           justification: existing?.justification || '',
+          isJustified: status === 'excused',
         };
       }),
     };
@@ -552,22 +554,67 @@ export async function submitAttendanceSession(
       .select({ id: students.id })
       .from(students)
       .where(eq(students.classId, input.classId));
-    const validStudentIds = new Set(validStudentRows.map((s) => s.id));
 
-    let updatedCount = 0;
+    const existingRecords = await db
+      .select({
+        studentId: attendanceRecords.studentId,
+        status: attendanceRecords.status,
+        justification: attendanceRecords.justification,
+      })
+      .from(attendanceRecords)
+      .where(eq(attendanceRecords.sessionId, session.id));
+
+    const existingRecordMap = new Map(
+      existingRecords.map((r) => [r.studentId, r])
+    );
+
+    const entryMap = new Map<
+      number,
+      { status: string; justification?: string }
+    >();
     for (const entry of input.entries) {
-      if (!validStudentIds.has(entry.studentId)) continue;
-      const cleanStatus = VALID_STATUSES.has(entry.status)
-        ? entry.status
-        : 'present';
-      const cleanJust = (entry.justification || '').trim();
+      if (Number.isInteger(Number(entry.studentId))) {
+        entryMap.set(Number(entry.studentId), entry);
+      }
+    }
+
+    const isAdminActor = account.role === 'admin';
+    let updatedCount = 0;
+
+    // Any student not explicitly marked absent or late is automatically recorded as present
+    for (const student of validStudentRows) {
+      const entry = entryMap.get(student.id);
+      const existing = existingRecordMap.get(student.id);
+
+      let cleanStatus = 'present';
+      let cleanJust = '';
+
+      if (entry) {
+        const rawStatus = VALID_STATUSES.has(entry.status)
+          ? entry.status
+          : 'present';
+        if (isAdminActor) {
+          cleanStatus = rawStatus;
+          cleanJust = (entry.justification || '').trim();
+        } else {
+          // Teachers & supervisors only mark absent or late (default present); justification belongs to Admin Dashboard
+          cleanStatus = rawStatus === 'excused' ? 'absent' : rawStatus;
+          cleanJust = '';
+        }
+      }
+
+      // Preserve Admin Dashboard justification if a teacher/supervisor re-saves roll call
+      if (!isAdminActor && existing?.status === 'excused') {
+        cleanStatus = 'excused';
+        cleanJust = existing.justification || '';
+      }
 
       await db
         .insert(attendanceRecords)
         .values({
           sessionId: session.id,
           classId: input.classId,
-          studentId: entry.studentId,
+          studentId: student.id,
           date: input.date,
           period: input.period,
           status: cleanStatus,
@@ -791,6 +838,9 @@ export async function updateAttendanceRecordEntry(
   account: PublicAccount
 ) {
   try {
+    if (account.role !== 'admin') {
+      return null;
+    }
     const db = getDb();
     const rows = await db
       .select()
@@ -798,9 +848,6 @@ export async function updateAttendanceRecordEntry(
       .where(eq(attendanceRecords.id, recordId));
     const record = rows[0];
     if (!record) return null;
-
-    const classItem = await verifyClassAccess(record.classId, account);
-    if (!classItem) return null;
 
     const nextStatus =
       input.status && VALID_STATUSES.has(input.status)
@@ -911,6 +958,7 @@ export async function getAnalyticsSummary(
         chronicAbsentees: [],
         recentSessions: [],
         classBreakdown: [],
+        pendingJustifications: [],
       };
     }
 
@@ -1129,6 +1177,38 @@ export async function getAnalyticsSummary(
       };
     });
 
+    const studentById = new Map(allStudents.map((s) => [s.id, s]));
+    const pendingJustifications = allRecords
+      .filter((r) => r.status === 'absent' || r.status === 'late')
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return (
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+      })
+      .slice(0, 20)
+      .map((r) => {
+        const st = studentById.get(r.studentId);
+        const cls = classMap.get(r.classId);
+        return {
+          recordId: r.id,
+          sessionId: r.sessionId,
+          studentId: r.studentId,
+          studentName: st?.fullName || '',
+          studentCode: st?.studentCode || '',
+          guardianName: st?.guardianName || '',
+          guardianPhone: st?.guardianPhone || '',
+          classId: r.classId,
+          className: cls?.name || '',
+          date: r.date,
+          period: r.period,
+          status: r.status as AttendanceStatus,
+          justification: r.justification || '',
+          recordedByName: r.recordedByName,
+        };
+      })
+      .filter((item) => item.studentName.length > 0);
+
     return {
       totalClasses: authClasses.length,
       totalStudents: allStudents.length,
@@ -1148,6 +1228,7 @@ export async function getAnalyticsSummary(
       chronicAbsentees,
       recentSessions,
       classBreakdown,
+      pendingJustifications,
     };
   } catch (error) {
     console.error('Database query failed in getAnalyticsSummary:', error);

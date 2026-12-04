@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CalendarCheck,
   Clock,
+  FileCheck2,
   Minus,
   Phone,
   Plus,
@@ -11,9 +12,25 @@ import {
   Smartphone,
   UserCheck,
   UserX,
+  X,
+  XCircle,
 } from 'lucide-react';
-import type { AnalyticsSummary } from '../types.ts';
-import { formatArabicDate, formatShortDay } from '../lib/api.ts';
+import type { AnalyticsSummary, AttendanceStatus } from '../types.ts';
+import {
+  apiRequest,
+  formatArabicDate,
+  formatShortDay,
+  STATUS_LABELS,
+} from '../lib/api.ts';
+
+type PendingJustificationRow = AnalyticsSummary['pendingJustifications'][number];
+
+const DASHBOARD_JUSTIFICATION_PRESETS = [
+  'شهادة طبية',
+  'عذر عائلي مقبول',
+  'مراجعة إدارية',
+  'ظرف طارئ',
+];
 
 interface DashboardViewProps {
   analytics: AnalyticsSummary | null;
@@ -26,6 +43,7 @@ interface DashboardViewProps {
   onNavigateClasses: () => void;
   onOpenLogsForSession: (classId: number, date: string) => void;
   onOpenStudentLogs: (search: string) => void;
+  onDataUpdated: () => Promise<void>;
 }
 
 export function DashboardView({
@@ -39,9 +57,46 @@ export function DashboardView({
   onNavigateClasses,
   onOpenLogsForSession,
   onOpenStudentLogs,
+  onDataUpdated,
 }: DashboardViewProps) {
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
   const [alertFilter, setAlertFilter] = useState<'exceeded' | 'all'>('exceeded');
+  const [justifyingItem, setJustifyingItem] =
+    useState<PendingJustificationRow | null>(null);
+  const [justifyStatus, setJustifyStatus] =
+    useState<AttendanceStatus>('excused');
+  const [justifyText, setJustifyText] = useState('');
+  const [savingJustification, setSavingJustification] = useState(false);
+  const [justifyError, setJustifyError] = useState<string | null>(null);
+
+  const openJustificationModal = (item: PendingJustificationRow) => {
+    setJustifyingItem(item);
+    setJustifyStatus('excused');
+    setJustifyText(item.justification || '');
+    setJustifyError(null);
+  };
+
+  const handleSaveJustification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!justifyingItem) return;
+    setSavingJustification(true);
+    setJustifyError(null);
+    try {
+      await apiRequest(`/api/attendance/records/${justifyingItem.recordId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: justifyStatus,
+          justification: justifyText,
+        }),
+      });
+      setJustifyingItem(null);
+      await onDataUpdated();
+    } catch (err: any) {
+      setJustifyError(err.message || 'تعذر حفظ التبرير.');
+    } finally {
+      setSavingJustification(false);
+    }
+  };
 
   if (loading && !analytics) {
     return (
@@ -114,6 +169,7 @@ export function DashboardView({
     chronicAbsentees,
     recentSessions,
     classBreakdown,
+    pendingJustifications = [],
     alertThreshold,
     exceededAlertsCount,
     approachingAlertsCount,
@@ -598,6 +654,200 @@ export function DashboardView({
           </div>
         )}
       </section>
+
+      {/* Dashboard Justification Center */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="flex items-start gap-3">
+            <FileCheck2 className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                تبرير الغيابات والتأخرات من لوحة التحكم
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                برّر غياب أو تأخر التلاميذ من هنا، وستظهر نتيجة التبرير مباشرةً
+                في تطبيق الأستاذ وسجلات المنصة.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-medium text-slate-600 tabular-nums">
+            {pendingJustifications.length} حالة بانتظار التبرير
+          </span>
+        </div>
+
+        {pendingJustifications.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-500">
+            لا توجد حالات غياب أو تأخر غير مبررة بانتظار المعالجة حالياً.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
+                  <th className="py-2.5 px-3">التلميذ</th>
+                  <th className="py-2.5 px-3">القسم</th>
+                  <th className="py-2.5 px-3">التاريخ والحصة</th>
+                  <th className="py-2.5 px-3">الحالة المرصودة</th>
+                  <th className="py-2.5 px-3">مسجل من طرف</th>
+                  <th className="py-2.5 px-3">هاتف الولي</th>
+                  <th className="py-2.5 px-3 text-left">التبرير</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {pendingJustifications.map((item) => (
+                  <tr key={item.recordId} className="hover:bg-slate-50/80">
+                    <td className="py-3 px-3">
+                      <div className="font-semibold text-slate-900">
+                        {item.studentName}
+                      </div>
+                      <div className="text-xs text-slate-400 font-mono-num">
+                        {item.studentCode}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-slate-700 text-xs sm:text-sm">
+                      {item.className}
+                    </td>
+                    <td className="py-3 px-3 tabular-nums">
+                      <div className="text-xs font-medium text-slate-800">
+                        {formatArabicDate(item.date)}
+                      </div>
+                      <div className="text-xs text-slate-400">{item.period}</div>
+                    </td>
+                    <td className="py-3 px-3">
+                      {item.status === 'late' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 whitespace-nowrap">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>متأخر</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 whitespace-nowrap">
+                          <XCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>غائب</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-xs text-slate-600">
+                      {item.recordedByName}
+                    </td>
+                    <td className="py-3 px-3 text-xs text-slate-600 font-mono-num">
+                      <span dir="ltr">{item.guardianPhone || '—'}</span>
+                    </td>
+                    <td className="py-3 px-3 text-left">
+                      <button
+                        type="button"
+                        onClick={() => openJustificationModal(item)}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        تبرير
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {justifyingItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  تبرير الغياب أو التأخر
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {justifyingItem.studentName} · {justifyingItem.className} ·{' '}
+                  {formatArabicDate(justifyingItem.date)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setJustifyingItem(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {justifyError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                {justifyError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveJustification} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-2">
+                  الحالة المعتمدة (تظهر عند الأستاذ)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    ['excused', 'absent', 'late', 'present'] as AttendanceStatus[]
+                  ).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setJustifyStatus(st)}
+                      className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        justifyStatus === st
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {STATUS_LABELS[st]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-2">
+                  سبب التبرير
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {DASHBOARD_JUSTIFICATION_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setJustifyText(preset)}
+                      className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={justifyText}
+                  onChange={(e) => setJustifyText(e.target.value)}
+                  placeholder="مثال: شهادة طبية، عذر عائلي..."
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setJustifyingItem(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingJustification}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                >
+                  {savingJustification ? 'جاري الحفظ...' : 'اعتماد التبرير'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

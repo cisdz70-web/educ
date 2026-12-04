@@ -236,7 +236,7 @@ export default function App() {
       },
       logs: {
         title: 'سجل الغيابات والتبريرات',
-        subtitle: 'مراجعة الغيابات المسجلة وتحديث حالات التبرير',
+        subtitle: 'مراجعة الغيابات المسجلة وحالات التبرير الصادرة من لوحة التحكم',
       },
     };
 
@@ -362,6 +362,7 @@ export default function App() {
               initialSearch={logsSearch}
               initialClassId={logsClassId}
               initialDate={logsDate}
+              canJustify={false}
               onDataUpdated={() => loadAllData(account)}
             />
           )}
@@ -562,6 +563,7 @@ export default function App() {
             onNavigateClasses={() => setActiveTab('classes')}
             onOpenLogsForSession={handleOpenLogsForSession}
             onOpenStudentLogs={handleOpenStudentLogs}
+            onDataUpdated={() => loadAllData(account)}
           />
         )}
 
