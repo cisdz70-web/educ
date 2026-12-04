@@ -611,7 +611,10 @@ export function createApiApp() {
         subject,
         notes,
         isDutyCover,
+        is_duty_cover,
         absentTeacherName,
+        absent_teacher_name,
+        absentTeacher,
         entries,
       } = body || {};
       const parsedClassId = Number(classId);
@@ -626,9 +629,12 @@ export function createApiApp() {
       }
       const account = c.get('account');
       const effectiveDutyCover =
-        account.role === 'supervisor' || Boolean(isDutyCover);
+        account.role === 'supervisor' ||
+        Boolean(isDutyCover ?? is_duty_cover);
+      const rawAbsentTeacher =
+        absentTeacherName ?? absent_teacher_name ?? absentTeacher;
       const cleanAbsentTeacher =
-        typeof absentTeacherName === 'string' ? absentTeacherName.trim() : '';
+        typeof rawAbsentTeacher === 'string' ? rawAbsentTeacher.trim() : '';
 
       if (effectiveDutyCover && cleanAbsentTeacher.length < 2) {
         return c.json(

@@ -226,7 +226,7 @@ export function DashboardView({
 
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>حصص تطبيق الأساتذة اليوم</span>
+            <span>حصص التطبيق والمداومة اليوم</span>
             <Smartphone className="w-4 h-4 text-teal-700" />
           </div>
           <div className="mt-3 flex items-baseline justify-between">
@@ -337,10 +337,10 @@ export function DashboardView({
           <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900">
-                الوارد من تطبيق الأساتذة
+                الوارد من التطبيق والمداومة
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                آخر أوراق المناداة المرسلة من تطبيق الأساتذة المرتبط
+                آخر أوراق المناداة المرسلة من تطبيق الأساتذة والمشرفين
               </p>
             </div>
           </div>
