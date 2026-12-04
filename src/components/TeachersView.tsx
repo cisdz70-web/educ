@@ -336,44 +336,29 @@ export function TeachersView({
                 </div>
               )}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-slate-700">
-                    المادة الدراسية (مواد الطور المتوسط)
-                  </label>
-                  {subject && (
-                    <span className="text-[11px] font-semibold text-teal-700">
-                      المختارة: {subject}
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {MIDDLE_SCHOOL_SUBJECTS.map((subj) => {
-                    const isSelected = subject.trim() === subj;
-                    return (
-                      <button
-                        key={subj}
-                        type="button"
-                        onClick={() => setSubject(subj)}
-                        className={`px-2.5 py-2 text-xs font-medium rounded-lg border text-right transition-colors cursor-pointer truncate ${
-                          isSelected
-                            ? 'bg-teal-700 text-white border-teal-700 font-semibold'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                        title={subj}
-                      >
-                        {subj}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="text"
+              <div>
+                <label
+                  htmlFor="teacher-subject-select"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
+                >
+                  المادة الدراسية (مواد الطور المتوسط)
+                </label>
+                <select
+                  id="teacher-subject-select"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="أو اكتب اسم المادة يدوياً..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                />
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                >
+                  <option value="">— اختر المادة الدراسية —</option>
+                  {subject && !MIDDLE_SCHOOL_SUBJECTS.includes(subject) && (
+                    <option value={subject}>{subject}</option>
+                  )}
+                  {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
+                    <option key={subj} value={subj}>
+                      {subj}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
