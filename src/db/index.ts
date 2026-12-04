@@ -15,6 +15,8 @@ export type SecretOrString = string | { get(): Promise<string> };
 export interface WorkerDbEnvPresence {
   inFetchEnv: boolean;
   inRuntimeEnv: boolean;
+  fetchBindingKeys?: string[];
+  runtimeBindingKeys?: string[];
 }
 
 export interface WorkerDbEnv {
@@ -129,6 +131,8 @@ export async function getDbEnvDiagnostics(env?: WorkerDbEnv): Promise<{
   hasHyperdrive: boolean;
   hasNeonVars: boolean;
   hasSessionSecret: boolean;
+  fetchBindingKeys: string[];
+  runtimeBindingKeys: string[];
 }> {
   const [databaseUrl, neonHost, neonUser, neonPassword, neonDbName, sessionSecret] =
     await Promise.all([
@@ -158,6 +162,8 @@ export async function getDbEnvDiagnostics(env?: WorkerDbEnv): Promise<{
     hasHyperdrive: Boolean(env?.HYPERDRIVE?.connectionString?.trim()),
     hasNeonVars: Boolean(neonHost && neonUser && neonPassword && neonDbName),
     hasSessionSecret: Boolean(sessionSecret),
+    fetchBindingKeys: env?.__dbEnvPresence?.fetchBindingKeys ?? [],
+    runtimeBindingKeys: env?.__dbEnvPresence?.runtimeBindingKeys ?? [],
   };
 }
 

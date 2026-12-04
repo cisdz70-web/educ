@@ -90,9 +90,31 @@ function mergeWorkerEnv(env: WorkerBindings | undefined): WorkerBindings {
     }
   }
 
+  const fetchBindingKeys =
+    env && typeof env === 'object'
+      ? Array.from(
+          new Set([
+            ...Object.keys(env),
+            ...Object.getOwnPropertyNames(env),
+          ])
+        ).filter((k) => k !== '__dbEnvPresence')
+      : [];
+
+  const runtimeBindingKeys =
+    cfEnv && typeof cfEnv === 'object'
+      ? Array.from(
+          new Set([
+            ...Object.keys(cfEnv),
+            ...Object.getOwnPropertyNames(cfEnv),
+          ])
+        ).filter((k) => k !== '__dbEnvPresence')
+      : [];
+
   merged.__dbEnvPresence = {
     inFetchEnv: hasNonEmptyBinding(readEnvProperty(env, 'DATABASE_URL')),
     inRuntimeEnv: hasNonEmptyBinding(readEnvProperty(cfEnv, 'DATABASE_URL')),
+    fetchBindingKeys,
+    runtimeBindingKeys,
   };
 
   return merged as WorkerBindings;
