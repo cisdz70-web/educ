@@ -8,7 +8,11 @@ import {
   type WorkerBindings,
 } from '../middleware/auth.ts';
 import { signSessionToken } from '../lib/auth-crypto.ts';
-import { redactConnectionStrings, runWithWorkerDb } from '../db/index.ts';
+import {
+  getDbEnvDiagnostics,
+  redactConnectionStrings,
+  runWithWorkerDb,
+} from '../db/index.ts';
 import { ensureNeonSchemaReady } from '../db/bootstrap-schema.ts';
 import {
   authenticateWithCredentials,
@@ -91,8 +95,9 @@ export function createApiApp() {
     await next();
   });
 
-  app.get('/api/health', (c) => {
-    return c.json({ ok: true });
+  app.get('/api/health', async (c) => {
+    const diagnostics = await getDbEnvDiagnostics(c.env);
+    return c.json({ ok: true, ...diagnostics });
   });
 
   // Scope per-request DB connection (Hyperdrive / Neon / local fallback) and ensure schema

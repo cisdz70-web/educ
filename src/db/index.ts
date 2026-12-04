@@ -12,6 +12,11 @@ export type AppDatabase = NodePgDatabase<typeof schema>;
 
 export type SecretOrString = string | { get(): Promise<string> };
 
+export interface WorkerDbEnvPresence {
+  inFetchEnv: boolean;
+  inRuntimeEnv: boolean;
+}
+
 export interface WorkerDbEnv {
   HYPERDRIVE?: { connectionString: string };
   DATABASE_URL?: SecretOrString;
@@ -26,6 +31,7 @@ export interface WorkerDbEnv {
   ADMIN_PASSCODE?: SecretOrString;
   SESSION_SECRET?: SecretOrString;
   ALLOWED_ORIGINS?: SecretOrString;
+  __dbEnvPresence?: WorkerDbEnvPresence;
 }
 
 interface RequestDbContext {
@@ -60,7 +66,15 @@ function readProcessEnv(key: string): string {
   return typeof raw === 'string' ? stripOuterQuotes(raw) : '';
 }
 
-function readSyncBinding(env: WorkerDbEnv | undefined, key: keyof WorkerDbEnv): string {
+type StringBindingKey = Exclude<
+  keyof WorkerDbEnv,
+  'HYPERDRIVE' | '__dbEnvPresence'
+>;
+
+function readSyncBinding(
+  env: WorkerDbEnv | undefined,
+  key: StringBindingKey
+): string {
   const val = env?.[key];
   if (typeof val === 'string') {
     const cleaned = stripOuterQuotes(val);
@@ -71,7 +85,7 @@ function readSyncBinding(env: WorkerDbEnv | undefined, key: keyof WorkerDbEnv): 
 
 async function resolveEnvValue(
   env: WorkerDbEnv | undefined,
-  key: keyof WorkerDbEnv
+  key: StringBindingKey
 ): Promise<string> {
   const val = env?.[key];
   if (typeof val === 'string') {
@@ -89,8 +103,11 @@ async function resolveEnvValue(
         const cleaned = stripOuterQuotes(secret);
         if (cleaned) return cleaned;
       }
-    } catch {
-      // Fall through to process.env if Secrets Store lookup fails
+    } catch (err: any) {
+      console.error(
+        `Failed to resolve secret binding "${String(key)}":`,
+        redactConnectionStrings(err?.message || 'Unknown secret binding error')
+      );
     }
   }
   return readProcessEnv(key);
@@ -101,6 +118,47 @@ export function redactConnectionStrings(message: string): string {
     /postgres(?:ql)?:\/\/[^\s'"`]+/gi,
     'postgresql://[REDACTED]'
   );
+}
+
+export async function getDbEnvDiagnostics(env?: WorkerDbEnv): Promise<{
+  hasDatabaseUrl: boolean;
+  hasDatabaseUrlInFetchEnv: boolean;
+  hasDatabaseUrlInRuntimeEnv: boolean;
+  hasDatabaseUrlInMergedEnv: boolean;
+  hasDatabaseUrlInProcessEnv: boolean;
+  hasHyperdrive: boolean;
+  hasNeonVars: boolean;
+  hasSessionSecret: boolean;
+}> {
+  const [databaseUrl, neonHost, neonUser, neonPassword, neonDbName, sessionSecret] =
+    await Promise.all([
+      resolveEnvValue(env, 'DATABASE_URL'),
+      resolveEnvValue(env, 'NEON_HOST'),
+      resolveEnvValue(env, 'NEON_USER'),
+      resolveEnvValue(env, 'NEON_PASSWORD'),
+      resolveEnvValue(env, 'NEON_DB_NAME'),
+      resolveEnvValue(env, 'SESSION_SECRET'),
+    ]);
+
+  const rawMerged = env?.DATABASE_URL;
+  const hasDatabaseUrlInMergedEnv = Boolean(
+    (typeof rawMerged === 'string' && stripOuterQuotes(rawMerged).length > 0) ||
+      (rawMerged &&
+        typeof rawMerged === 'object' &&
+        'get' in rawMerged &&
+        typeof rawMerged.get === 'function')
+  );
+
+  return {
+    hasDatabaseUrl: Boolean(databaseUrl),
+    hasDatabaseUrlInFetchEnv: Boolean(env?.__dbEnvPresence?.inFetchEnv),
+    hasDatabaseUrlInRuntimeEnv: Boolean(env?.__dbEnvPresence?.inRuntimeEnv),
+    hasDatabaseUrlInMergedEnv,
+    hasDatabaseUrlInProcessEnv: Boolean(readProcessEnv('DATABASE_URL')),
+    hasHyperdrive: Boolean(env?.HYPERDRIVE?.connectionString?.trim()),
+    hasNeonVars: Boolean(neonHost && neonUser && neonPassword && neonDbName),
+    hasSessionSecret: Boolean(sessionSecret),
+  };
 }
 
 export function isNeonConfigured(env?: WorkerDbEnv): boolean {

@@ -21,16 +21,80 @@ const WORKER_ENV_KEYS: ReadonlyArray<keyof WorkerBindings> = [
   'ALLOWED_ORIGINS',
 ];
 
+function readEnvProperty(obj: unknown, key: string): unknown {
+  if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) {
+    return undefined;
+  }
+  try {
+    return (obj as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function hasNonEmptyBinding(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return value.trim().length > 0;
+  }
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'get' in value &&
+      typeof (value as { get?: unknown }).get === 'function'
+  );
+}
+
 function mergeWorkerEnv(env: WorkerBindings | undefined): WorkerBindings {
-  const merged: Record<string, unknown> = { ...(env || {}) };
+  const merged: Record<string, unknown> = {};
   const cfEnv = runtimeEnv as Record<string, unknown> | undefined;
-  if (cfEnv) {
-    for (const key of WORKER_ENV_KEYS) {
-      if (merged[key] === undefined && cfEnv[key] !== undefined) {
-        merged[key] = cfEnv[key];
+
+  if (env && typeof env === 'object') {
+    for (const key of Object.keys(env)) {
+      const val = readEnvProperty(env, key);
+      if (val !== undefined) {
+        merged[key] = val;
+      }
+    }
+    for (const key of Object.getOwnPropertyNames(env)) {
+      if (merged[key] === undefined) {
+        const val = readEnvProperty(env, key);
+        if (val !== undefined) {
+          merged[key] = val;
+        }
       }
     }
   }
+
+  for (const key of WORKER_ENV_KEYS) {
+    if (merged[key] === undefined) {
+      const fromFetch = readEnvProperty(env, key);
+      if (fromFetch !== undefined) {
+        merged[key] = fromFetch;
+        continue;
+      }
+      const fromRuntime = readEnvProperty(cfEnv, key);
+      if (fromRuntime !== undefined) {
+        merged[key] = fromRuntime;
+      }
+    }
+  }
+
+  if (cfEnv && typeof cfEnv === 'object') {
+    for (const key of Object.keys(cfEnv)) {
+      if (merged[key] === undefined) {
+        const val = readEnvProperty(cfEnv, key);
+        if (val !== undefined) {
+          merged[key] = val;
+        }
+      }
+    }
+  }
+
+  merged.__dbEnvPresence = {
+    inFetchEnv: hasNonEmptyBinding(readEnvProperty(env, 'DATABASE_URL')),
+    inRuntimeEnv: hasNonEmptyBinding(readEnvProperty(cfEnv, 'DATABASE_URL')),
+  };
+
   return merged as WorkerBindings;
 }
 
