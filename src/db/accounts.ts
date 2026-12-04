@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { getDb, getRequestAdminPasscode } from './index.ts';
-import { accounts, classes } from './schema.ts';
+import { accounts, attendanceSessions, classes } from './schema.ts';
 import {
   hashPassword,
   safeEqualString,
@@ -358,5 +358,196 @@ export async function deleteTeacherAccount(teacherId: number) {
   } catch (error) {
     console.error('Database query failed in deleteTeacherAccount:', error);
     throw new Error('تعذر حذف حساب الأستاذ.', { cause: error });
+  }
+}
+
+export async function listStaffTeachersForDuty() {
+  try {
+    const db = getDb();
+    return await db
+      .select({
+        id: accounts.id,
+        fullName: accounts.fullName,
+        subject: accounts.subject,
+      })
+      .from(accounts)
+      .where(and(eq(accounts.role, 'teacher'), eq(accounts.isActive, true)))
+      .orderBy(asc(accounts.fullName));
+  } catch (error) {
+    console.error('Database query failed in listStaffTeachersForDuty:', error);
+    throw new Error('تعذر جلب قائمة الأساتذة.', { cause: error });
+  }
+}
+
+export async function listSupervisorAccounts() {
+  try {
+    const db = getDb();
+    const supervisorRows = await db
+      .select({
+        id: accounts.id,
+        username: accounts.username,
+        fullName: accounts.fullName,
+        role: accounts.role,
+        subject: accounts.subject,
+        isActive: accounts.isActive,
+        createdAt: accounts.createdAt,
+      })
+      .from(accounts)
+      .where(eq(accounts.role, 'supervisor'))
+      .orderBy(asc(accounts.fullName));
+
+    const dutySessions = await db
+      .select({
+        id: attendanceSessions.id,
+        supervisorAccountId: attendanceSessions.supervisorAccountId,
+      })
+      .from(attendanceSessions)
+      .where(eq(attendanceSessions.isDutyCover, true));
+
+    const countsMap = new Map<number, number>();
+    for (const s of dutySessions) {
+      if (s.supervisorAccountId) {
+        countsMap.set(
+          s.supervisorAccountId,
+          (countsMap.get(s.supervisorAccountId) || 0) + 1
+        );
+      }
+    }
+
+    return supervisorRows.map((sup) => ({
+      ...sup,
+      dutySessionsCount: countsMap.get(sup.id) || 0,
+    }));
+  } catch (error) {
+    console.error('Database query failed in listSupervisorAccounts:', error);
+    throw new Error('تعذر جلب قائمة حسابات المشرفين.', { cause: error });
+  }
+}
+
+export async function createSupervisorAccount(input: {
+  username: string;
+  fullName: string;
+  subject?: string;
+  password: string;
+}) {
+  try {
+    const db = getDb();
+    const cleanUsername = normalizeUsername(input.username);
+    const cleanName = input.fullName.trim();
+    if (cleanUsername.length < 3 || !/^[a-z0-9_.-]+$/.test(cleanUsername)) {
+      return {
+        error:
+          'اسم المستخدم يجب أن يكون بالإنجليزية (3 أحرف على الأقل، حروف وأرقام فقط).',
+      };
+    }
+    if (cleanName.length < 2) {
+      return { error: 'يرجى إدخال الاسم الكامل للمشرف.' };
+    }
+    if (input.password.length < 4) {
+      return { error: 'كلمة المرور يجب أن تكون 4 أحرف على الأقل.' };
+    }
+
+    const existing = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.username, cleanUsername))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return { error: 'اسم المستخدم مستخدم مسبقاً، اختر اسماً آخر.' };
+    }
+
+    const [created] = await db
+      .insert(accounts)
+      .values({
+        username: cleanUsername,
+        fullName: cleanName,
+        role: 'supervisor',
+        subject: (input.subject || 'مشرف مداومة').trim(),
+        passwordHash: await hashPassword(input.password),
+        isActive: true,
+      })
+      .returning();
+
+    return { account: toPublicAccount(created) };
+  } catch (error) {
+    console.error('Database query failed in createSupervisorAccount:', error);
+    throw new Error('تعذر إنشاء حساب المشرف.', { cause: error });
+  }
+}
+
+export async function updateSupervisorAccount(
+  supervisorId: number,
+  input: {
+    fullName?: string;
+    subject?: string;
+    password?: string;
+    isActive?: boolean;
+  }
+) {
+  try {
+    const db = getDb();
+    const existingRows = await db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, supervisorId), eq(accounts.role, 'supervisor')))
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      return null;
+    }
+
+    const updates: Partial<typeof accounts.$inferInsert> = {};
+    if (input.fullName !== undefined && input.fullName.trim().length >= 2) {
+      updates.fullName = input.fullName.trim();
+    }
+    if (input.subject !== undefined) {
+      updates.subject = input.subject.trim();
+    }
+    if (input.isActive !== undefined) {
+      updates.isActive = Boolean(input.isActive);
+    }
+    if (input.password && input.password.trim().length >= 4) {
+      updates.passwordHash = await hashPassword(input.password.trim());
+    }
+
+    const [updated] = await db
+      .update(accounts)
+      .set(updates)
+      .where(eq(accounts.id, supervisorId))
+      .returning();
+
+    if (updates.fullName) {
+      await db
+        .update(attendanceSessions)
+        .set({ supervisorName: updates.fullName })
+        .where(eq(attendanceSessions.supervisorAccountId, supervisorId));
+    }
+
+    return toPublicAccount(updated);
+  } catch (error) {
+    console.error('Database query failed in updateSupervisorAccount:', error);
+    throw new Error('تعذر تحديث بيانات المشرف.', { cause: error });
+  }
+}
+
+export async function deleteSupervisorAccount(supervisorId: number) {
+  try {
+    const db = getDb();
+    const existingRows = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, supervisorId), eq(accounts.role, 'supervisor')))
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      return false;
+    }
+
+    await db.delete(accounts).where(eq(accounts.id, supervisorId));
+    return true;
+  } catch (error) {
+    console.error('Database query failed in deleteSupervisorAccount:', error);
+    throw new Error('تعذر حذف حساب المشرف.', { cause: error });
   }
 }

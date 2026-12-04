@@ -1,0 +1,1253 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Edit3,
+  FileCheck2,
+  KeyRound,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserX,
+  Users,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {
+  AccountProfile,
+  AttendanceSessionInfo,
+  AttendanceStatus,
+  ClassItem,
+  DutySessionItem,
+  RosterEntry,
+  StaffTeacherOption,
+  SupervisorAccountItem,
+} from '../types.ts';
+import {
+  apiRequest,
+  formatArabicDate,
+  MIDDLE_SCHOOL_GRADES,
+  MIDDLE_SCHOOL_SUBJECTS,
+  PERIOD_OPTIONS,
+  STATUS_LABELS,
+} from '../lib/api.ts';
+
+interface SupervisorDutyViewProps {
+  account: AccountProfile;
+  classes: ClassItem[];
+  teachers: StaffTeacherOption[];
+  supervisors?: SupervisorAccountItem[];
+  onDataUpdated: () => Promise<void>;
+}
+
+const STATUS_BUTTONS: Array<{
+  id: AttendanceStatus;
+  label: string;
+  activeClass: string;
+}> = [
+  {
+    id: 'present',
+    label: 'حاضر',
+    activeClass: 'bg-teal-700 text-white border-teal-700',
+  },
+  {
+    id: 'absent',
+    label: 'غائب',
+    activeClass: 'bg-rose-700 text-white border-rose-700',
+  },
+  {
+    id: 'late',
+    label: 'متأخر',
+    activeClass: 'bg-amber-600 text-white border-amber-600',
+  },
+  {
+    id: 'excused',
+    label: 'مبرر',
+    activeClass: 'bg-sky-700 text-white border-sky-700',
+  },
+];
+
+export function SupervisorDutyView({
+  account,
+  classes,
+  teachers,
+  supervisors = [],
+  onDataUpdated,
+}: SupervisorDutyViewProps) {
+  const isAdmin = account.role === 'admin';
+  const [subTab, setSubTab] = useState<'duty' | 'accounts'>('duty');
+
+  // Duty Session Form State
+  const [gradeFilter, setGradeFilter] = useState<string>('all');
+  const filteredClasses = useMemo(
+    () =>
+      gradeFilter === 'all'
+        ? classes
+        : classes.filter((c) => c.gradeLevel === gradeFilter),
+    [classes, gradeFilter]
+  );
+
+  const [selectedClassId, setSelectedClassId] = useState<number | null>(
+    classes[0]?.id ?? null
+  );
+  const [date, setDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [period, setPeriod] = useState<string>(PERIOD_OPTIONS[0]);
+  const [absentTeacherName, setAbsentTeacherName] = useState<string>('');
+  const [subject, setSubject] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+
+  // Roster State
+  const [roster, setRoster] = useState<RosterEntry[]>([]);
+  const [existingSession, setExistingSession] =
+    useState<AttendanceSessionInfo | null>(null);
+  const [loadingRoster, setLoadingRoster] = useState(false);
+  const [savingSession, setSavingSession] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionSuccess, setSessionSuccess] = useState<string | null>(null);
+
+  // Duty Sessions Log State
+  const [dutySessions, setDutySessions] = useState<DutySessionItem[]>([]);
+  const [loadingDutySessions, setLoadingDutySessions] = useState(false);
+  const [dutySearch, setDutySearch] = useState('');
+
+  // Supervisor Account Management Modal State (Admin only)
+  const [showSupModal, setShowSupModal] = useState(false);
+  const [editingSupervisor, setEditingSupervisor] =
+    useState<SupervisorAccountItem | null>(null);
+  const [supFullName, setSupFullName] = useState('');
+  const [supUsername, setSupUsername] = useState('');
+  const [supRoleTitle, setSupRoleTitle] = useState('مشرف مداومة');
+  const [supPassword, setSupPassword] = useState('');
+  const [supIsActive, setSupIsActive] = useState(true);
+  const [savingSup, setSavingSup] = useState(false);
+  const [supError, setSupError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      filteredClasses.length > 0 &&
+      !filteredClasses.some((c) => c.id === selectedClassId)
+    ) {
+      setSelectedClassId(filteredClasses[0].id);
+    } else if (filteredClasses.length === 0) {
+      setSelectedClassId(null);
+      setRoster([]);
+      setExistingSession(null);
+    }
+  }, [filteredClasses, selectedClassId]);
+
+  const selectedClass = useMemo(
+    () => classes.find((c) => c.id === selectedClassId) || null,
+    [classes, selectedClassId]
+  );
+
+  // Sync default subject when class changes
+  useEffect(() => {
+    if (selectedClass) {
+      setSubject(selectedClass.subject || '');
+    }
+  }, [selectedClassId, selectedClass?.subject]);
+
+  const loadDutySessions = useCallback(async (searchValue?: string) => {
+    setLoadingDutySessions(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchValue && searchValue.trim()) {
+        params.set('search', searchValue.trim());
+      }
+      const res = await apiRequest<{ sessions: DutySessionItem[] }>(
+        `/api/duty-sessions${params.toString() ? `?${params.toString()}` : ''}`
+      );
+      setDutySessions(res.sessions);
+    } catch (err: any) {
+      setSessionError(err.message || 'تعذر تحميل سجل حصص المداومة.');
+    } finally {
+      setLoadingDutySessions(false);
+    }
+  }, []);
+
+  const loadRoster = useCallback(
+    async (clsId: number, targetDate: string, targetPeriod: string) => {
+      setLoadingRoster(true);
+      setSessionError(null);
+      setSessionSuccess(null);
+      try {
+        const params = new URLSearchParams({
+          classId: String(clsId),
+          date: targetDate,
+          period: targetPeriod,
+        });
+        const res = await apiRequest<{
+          classItem: ClassItem;
+          session: AttendanceSessionInfo | null;
+          roster: RosterEntry[];
+        }>(`/api/attendance/session?${params.toString()}`);
+
+        setRoster(res.roster);
+        setExistingSession(res.session);
+
+        if (res.session) {
+          if (res.session.subject) {
+            setSubject(res.session.subject);
+          }
+          if (res.session.isDutyCover && res.session.absentTeacherName) {
+            setAbsentTeacherName(res.session.absentTeacherName);
+          }
+          setNotes(res.session.notes || '');
+        } else {
+          setNotes('');
+        }
+      } catch (err: any) {
+        setSessionError(err.message || 'تعذر جلب قائمة تلاميذ القسم.');
+      } finally {
+        setLoadingRoster(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (selectedClassId && date && period) {
+      loadRoster(selectedClassId, date, period);
+    }
+  }, [selectedClassId, date, period, loadRoster]);
+
+  useEffect(() => {
+    loadDutySessions();
+  }, [loadDutySessions]);
+
+  const counts = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let late = 0;
+    let excused = 0;
+    for (const item of roster) {
+      if (item.status === 'present') present += 1;
+      else if (item.status === 'absent') absent += 1;
+      else if (item.status === 'late') late += 1;
+      else if (item.status === 'excused') excused += 1;
+    }
+    return { total: roster.length, present, absent, late, excused };
+  }, [roster]);
+
+  const updateStudentStatus = (
+    studentId: number,
+    nextStatus: AttendanceStatus
+  ) => {
+    setSessionSuccess(null);
+    setRoster((prev) =>
+      prev.map((entry) =>
+        entry.student.id === studentId
+          ? { ...entry, status: nextStatus }
+          : entry
+      )
+    );
+  };
+
+  const updateStudentJustification = (studentId: number, value: string) => {
+    setSessionSuccess(null);
+    setRoster((prev) =>
+      prev.map((entry) =>
+        entry.student.id === studentId
+          ? { ...entry, justification: value }
+          : entry
+      )
+    );
+  };
+
+  const markAllPresent = () => {
+    setSessionSuccess(null);
+    setRoster((prev) =>
+      prev.map((entry) => ({ ...entry, status: 'present', justification: '' }))
+    );
+  };
+
+  const handleSaveDutySession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedClassId) {
+      setSessionError('يرجى اختيار القسم الدراسي أولاً.');
+      return;
+    }
+    if (absentTeacherName.trim().length < 2) {
+      setSessionError('يرجى كتابة اسم الأستاذ الغائب قبل حفظ ورقة المداومة.');
+      return;
+    }
+    if (roster.length === 0) {
+      setSessionError('لا يوجد تلاميذ مسجلون في هذا القسم.');
+      return;
+    }
+
+    setSavingSession(true);
+    setSessionError(null);
+    setSessionSuccess(null);
+    try {
+      await apiRequest('/api/attendance/session', {
+        method: 'POST',
+        body: JSON.stringify({
+          classId: selectedClassId,
+          date,
+          period,
+          subject: subject.trim() || selectedClass?.subject || '',
+          notes: notes.trim(),
+          isDutyCover: true,
+          absentTeacherName: absentTeacherName.trim(),
+          entries: roster.map((entry) => ({
+            studentId: entry.student.id,
+            status: entry.status,
+            justification: entry.justification,
+          })),
+        }),
+      });
+
+      setSessionSuccess(
+        `تم حفظ ورقة المداومة لقسم ${selectedClass?.name || ''} (عن الأستاذ الغائب: ${absentTeacherName.trim()}) بنجاح.`
+      );
+      await Promise.all([
+        loadRoster(selectedClassId, date, period),
+        loadDutySessions(dutySearch),
+        onDataUpdated(),
+      ]);
+    } catch (err: any) {
+      setSessionError(err.message || 'تعذر حفظ ورقة المداومة.');
+    } finally {
+      setSavingSession(false);
+    }
+  };
+
+  const handleLoadSessionIntoEditor = (item: DutySessionItem) => {
+    setGradeFilter('all');
+    setSelectedClassId(item.classId);
+    setDate(item.date);
+    setPeriod(item.period);
+    setAbsentTeacherName(item.absentTeacherName);
+    setSubject(item.subject);
+    setNotes(item.notes || '');
+    setSubTab('duty');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Supervisor Accounts CRUD (Admin Only)
+  const openCreateSupModal = () => {
+    setEditingSupervisor(null);
+    setSupFullName('');
+    setSupUsername('');
+    setSupRoleTitle('مشرف مداومة');
+    setSupPassword('');
+    setSupIsActive(true);
+    setSupError(null);
+    setShowSupModal(true);
+  };
+
+  const openEditSupModal = (sup: SupervisorAccountItem) => {
+    setEditingSupervisor(sup);
+    setSupFullName(sup.fullName);
+    setSupUsername(sup.username);
+    setSupRoleTitle(sup.subject || 'مشرف مداومة');
+    setSupPassword('');
+    setSupIsActive(sup.isActive);
+    setSupError(null);
+    setShowSupModal(true);
+  };
+
+  const handleSaveSupervisor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSup(true);
+    setSupError(null);
+    try {
+      if (editingSupervisor) {
+        await apiRequest(`/api/supervisors/${editingSupervisor.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            fullName: supFullName,
+            subject: supRoleTitle,
+            isActive: supIsActive,
+            ...(supPassword.trim() ? { password: supPassword.trim() } : {}),
+          }),
+        });
+      } else {
+        await apiRequest('/api/supervisors', {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: supFullName,
+            username: supUsername,
+            subject: supRoleTitle,
+            password: supPassword,
+          }),
+        });
+      }
+      setShowSupModal(false);
+      await onDataUpdated();
+    } catch (err: any) {
+      setSupError(err.message || 'تعذر حفظ حساب المشرف.');
+    } finally {
+      setSavingSup(false);
+    }
+  };
+
+  const handleDeleteSupervisor = async (supervisorId: number) => {
+    setSupError(null);
+    try {
+      await apiRequest(`/api/supervisors/${supervisorId}`, {
+        method: 'DELETE',
+      });
+      await onDataUpdated();
+    } catch (err: any) {
+      setSupError(err.message || 'تعذر حذف حساب المشرف.');
+    }
+  };
+
+  const teacherNameSuggestions = useMemo(() => {
+    const names = new Set<string>();
+    for (const t of teachers) {
+      if (t.fullName.trim()) names.add(t.fullName.trim());
+    }
+    for (const c of classes) {
+      if (c.teacherName && c.teacherName.trim()) {
+        names.add(c.teacherName.trim());
+      }
+    }
+    return Array.from(names);
+  }, [teachers, classes]);
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner + Admin Sub-tab Switch */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {isAdmin
+                ? 'إدارة المشرفين وتسجيل حصص المداومة'
+                : 'وضع المداومة — تغطية غياب الأساتذة'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              في حالة غياب الأستاذ، يمكنك اختيار أي قسم في المتوسطة وتحديد اسم
+              الأستاذ الغائب وتدوين حضور وغياب التلاميذ مباشرة.
+            </p>
+          </div>
+        </div>
+
+        {isAdmin && (
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+            <button
+              type="button"
+              onClick={() => setSubTab('duty')}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                subTab === 'duty'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              تسجيل حصة مداومة
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('accounts')}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                subTab === 'accounts'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              حسابات المشرفين ({supervisors.length})
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* SUB-TAB 1: DUTY COVER WORKSPACE */}
+      {(subTab === 'duty' || !isAdmin) && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleSaveDutySession}
+            className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+          >
+            {/* Duty Config Header */}
+            <div className="p-5 border-b border-slate-100 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-teal-800">
+                  <ClipboardCheck className="w-4 h-4 text-teal-700" />
+                  <span>بيانات المداومة والقسم</span>
+                </div>
+
+                {/* Grade Level Filter Strip */}
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  <button
+                    type="button"
+                    onClick={() => setGradeFilter('all')}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                      gradeFilter === 'all'
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    كل الأقسام
+                  </button>
+                  {MIDDLE_SCHOOL_GRADES.map((g, idx) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGradeFilter(g)}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                        gradeFilter === g
+                          ? 'bg-teal-700 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {idx + 1} متوسط
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Any Class Picker */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    القسم الدراسي
+                  </label>
+                  <select
+                    required
+                    value={selectedClassId ? String(selectedClassId) : ''}
+                    onChange={(e) =>
+                      setSelectedClassId(
+                        e.target.value ? Number(e.target.value) : null
+                      )
+                    }
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  >
+                    {filteredClasses.length === 0 ? (
+                      <option value="">لا توجد أقسام متاحة</option>
+                    ) : (
+                      filteredClasses.map((cls) => (
+                        <option key={cls.id} value={String(cls.id)}>
+                          {cls.name} ({cls.studentCount} تلميذ)
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                {/* Absent Teacher Input + Quick Fill */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5 gap-2">
+                    <label className="text-xs font-medium text-slate-700">
+                      الأستاذ الغائب
+                    </label>
+                    {selectedClass?.teacherName &&
+                      absentTeacherName.trim() !==
+                        selectedClass.teacherName.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAbsentTeacherName(selectedClass.teacherName)
+                          }
+                          className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer truncate max-w-[160px]"
+                          title={`تعبئة اسم أستاذ القسم: ${selectedClass.teacherName}`}
+                        >
+                          أستاذ القسم: {selectedClass.teacherName}
+                        </button>
+                      )}
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    list="duty-absent-teacher-list"
+                    value={absentTeacherName}
+                    onChange={(e) => setAbsentTeacherName(e.target.value)}
+                    placeholder="اكتب أو اختر اسم الأستاذ الغائب..."
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  />
+                  <datalist id="duty-absent-teacher-list">
+                    {teacherNameSuggestions.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </div>
+
+                {/* Date */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    التاريخ
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                  />
+                </div>
+
+                {/* Period */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    الحصة الزمنية
+                  </label>
+                  <select
+                    required
+                    value={period}
+                    onChange={(e) => setPeriod(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                  >
+                    {PERIOD_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    المادة (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    list="duty-subjects-list"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="مثال: الرياضيات، اللغة العربية..."
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  />
+                  <datalist id="duty-subjects-list">
+                    {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
+                      <option key={subj} value={subj} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ملاحظة المداومة / سبب غياب الأستاذ (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="مثال: غياب مبرر، تكليف مشرف المداومة بالمناداة..."
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Alerts inside Duty Form */}
+            {sessionError && (
+              <div
+                role="alert"
+                className="mx-5 mt-4 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm"
+              >
+                {sessionError}
+              </div>
+            )}
+            {sessionSuccess && (
+              <div
+                role="status"
+                className="mx-5 mt-4 p-3.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-xs sm:text-sm flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>{sessionSuccess}</span>
+              </div>
+            )}
+
+            {/* Existing Session Info Strip */}
+            {existingSession && (
+              <div className="mx-5 mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  هذه الحصة مسجلة مسبقاً من طرف{' '}
+                  <strong className="text-slate-900">
+                    {existingSession.isDutyCover
+                      ? existingSession.supervisorName ||
+                        existingSession.teacherName
+                      : existingSession.teacherName}
+                  </strong>
+                  {existingSession.isDutyCover &&
+                    existingSession.absentTeacherName && (
+                      <>
+                        {' '}
+                        (مداومة عن الأستاذ الغائب:{' '}
+                        <strong className="text-slate-900">
+                          {existingSession.absentTeacherName}
+                        </strong>
+                        )
+                      </>
+                    )}
+                </span>
+                <span className="text-slate-500">
+                  يمكنك تعديل الحالات وحفظ التحديث
+                </span>
+              </div>
+            )}
+
+            {/* Roster Toolbar */}
+            <div className="px-5 py-3.5 mt-4 bg-slate-50 border-y border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+                <span className="font-semibold text-slate-800">
+                  التلاميذ: {counts.total}
+                </span>
+                <span className="text-teal-700 font-medium">
+                  حاضر: {counts.present}
+                </span>
+                <span className="text-rose-700 font-semibold">
+                  غائب: {counts.absent}
+                </span>
+                <span className="text-amber-700 font-medium">
+                  متأخر: {counts.late}
+                </span>
+                <span className="text-sky-700 font-medium">
+                  مبرر: {counts.excused}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={markAllPresent}
+                disabled={roster.length === 0 || loadingRoster}
+                className="px-3 py-1.5 text-xs font-medium text-teal-800 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                تحديد الجميع حاضر
+              </button>
+            </div>
+
+            {/* Students Attendance Roll-Call Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-white text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4 w-24">الرمز</th>
+                    <th className="py-3 px-4">اسم التلميذ</th>
+                    <th className="py-3 px-4">حالة الحضور</th>
+                    <th className="py-3 px-4">ملاحظة / تبرير</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {loadingRoster ? (
+                    [1, 2, 3, 4, 5].map((i) => (
+                      <tr key={i}>
+                        <td colSpan={4} className="py-3 px-4">
+                          <div className="h-6 bg-slate-100 rounded animate-pulse" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : !selectedClass ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-10 text-center text-sm text-slate-500"
+                      >
+                        اختر قسماً لعرض قائمة التلاميذ.
+                      </td>
+                    </tr>
+                  ) : roster.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-10 text-center text-sm text-slate-500"
+                      >
+                        <div className="flex flex-col items-center gap-2">
+                          <Users className="w-6 h-6 text-slate-300" />
+                          <span>لا يوجد تلاميذ مسجلون في هذا القسم بعد.</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    roster.map((entry) => (
+                      <tr
+                        key={entry.student.id}
+                        className={
+                          entry.status === 'absent'
+                            ? 'bg-rose-50/40'
+                            : entry.status === 'late'
+                            ? 'bg-amber-50/30'
+                            : 'hover:bg-slate-50/80'
+                        }
+                      >
+                        <td className="py-3 px-4 text-xs text-slate-500 font-mono-num">
+                          {entry.student.studentCode}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">
+                            {entry.student.fullName}
+                          </div>
+                          {entry.student.guardianPhone && (
+                            <div
+                              className="text-[11px] text-slate-400 font-mono-num"
+                              dir="ltr"
+                            >
+                              {entry.student.guardianPhone}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="inline-flex flex-wrap items-center gap-1.5">
+                            {STATUS_BUTTONS.map((btn) => {
+                              const isSelected = entry.status === btn.id;
+                              return (
+                                <button
+                                  key={btn.id}
+                                  type="button"
+                                  onClick={() =>
+                                    updateStudentStatus(
+                                      entry.student.id,
+                                      btn.id
+                                    )
+                                  }
+                                  aria-label={`${entry.student.fullName}: ${STATUS_LABELS[btn.id]}`}
+                                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                                    isSelected
+                                      ? btn.activeClass
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {btn.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <input
+                            type="text"
+                            value={entry.justification}
+                            onChange={(e) =>
+                              updateStudentJustification(
+                                entry.student.id,
+                                e.target.value
+                              )
+                            }
+                            placeholder={
+                              entry.status === 'present'
+                                ? 'اختياري...'
+                                : 'سبب الغياب أو التأخر...'
+                            }
+                            className="w-full min-w-[160px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                          />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Submit Bar */}
+            <div className="p-4 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <div className="text-xs text-slate-600">
+                المشرف المداوم:{' '}
+                <strong className="text-slate-900">{account.fullName}</strong>
+                {absentTeacherName.trim() && (
+                  <>
+                    {' '}
+                    · الأستاذ الغائب:{' '}
+                    <strong className="text-slate-900">
+                      {absentTeacherName.trim()}
+                    </strong>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  savingSession || loadingRoster || roster.length === 0
+                }
+                className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap min-h-[42px]"
+              >
+                {savingSession
+                  ? 'جاري حفظ المداومة...'
+                  : 'حفظ ورقة المداومة والغيابات'}
+              </button>
+            </div>
+          </form>
+
+          {/* Recorded Duty Sessions Table */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display text-base font-semibold text-slate-900">
+                  سجل حصص المداومة المسجلة
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  متابعة الأقسام التي تم تدوين غياباتها بالنيابة عن الأساتذة
+                  الغائبين
+                </p>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  loadDutySessions(dutySearch);
+                }}
+                className="relative w-full sm:w-72"
+              >
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={dutySearch}
+                  onChange={(e) => setDutySearch(e.target.value)}
+                  placeholder="بحث باسم الأستاذ الغائب أو القسم..."
+                  className="w-full pr-9 pl-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                />
+              </form>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4">التاريخ والحصة</th>
+                    <th className="py-3 px-4">القسم والمادة</th>
+                    <th className="py-3 px-4">الأستاذ الغائب</th>
+                    <th className="py-3 px-4">المشرف المداوم</th>
+                    <th className="py-3 px-4">الحصيلة</th>
+                    <th className="py-3 px-4">ملاحظة</th>
+                    <th className="py-3 px-4 text-left">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {loadingDutySessions ? (
+                    [1, 2, 3].map((i) => (
+                      <tr key={i}>
+                        <td colSpan={7} className="py-3.5 px-4">
+                          <div className="h-5 bg-slate-100 rounded animate-pulse" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : dutySessions.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-10 text-center text-sm text-slate-500"
+                      >
+                        لا توجد حصص مداومة مسجلة بعد.
+                      </td>
+                    </tr>
+                  ) : (
+                    dutySessions.map((sess) => (
+                      <tr key={sess.id} className="hover:bg-slate-50/80">
+                        <td className="py-3 px-4 tabular-nums">
+                          <div className="text-xs font-medium text-slate-900">
+                            {formatArabicDate(sess.date)}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {sess.period}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">
+                            {sess.className}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {sess.subject || sess.gradeLevel}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-rose-700 text-xs sm:text-sm">
+                          {sess.absentTeacherName || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-xs sm:text-sm text-slate-700">
+                          {sess.supervisorName || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-xs tabular-nums">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-teal-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {sess.counts.present}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                              <XCircle className="w-3.5 h-3.5" />
+                              {sess.counts.absent}
+                            </span>
+                            {sess.counts.late > 0 && (
+                              <span className="inline-flex items-center gap-1 text-amber-700">
+                                <Clock className="w-3.5 h-3.5" />
+                                {sess.counts.late}
+                              </span>
+                            )}
+                            {sess.counts.excused > 0 && (
+                              <span className="inline-flex items-center gap-1 text-sky-700">
+                                <FileCheck2 className="w-3.5 h-3.5" />
+                                {sess.counts.excused}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 max-w-[180px] truncate">
+                          {sess.notes || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-left">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadSessionIntoEditor(sess)}
+                            className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            عرض / تعديل
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* SUB-TAB 2: SUPERVISOR ACCOUNTS MANAGEMENT (ADMIN ONLY) */}
+      {isAdmin && subTab === 'accounts' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                حسابات المشرفين التربويين
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                يمتلك المشرف صلاحية الدخول إلى المنصة في حالة المداومة لاختيار
+                أي قسم وتوثيق غياب الأستاذ وتلاميذه.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateSupModal}
+              className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة مشرف</span>
+            </button>
+          </div>
+
+          {supError && (
+            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+              {supError}
+            </div>
+          )}
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-4">الاسم الكامل</th>
+                    <th className="py-3 px-4">اسم المستخدم</th>
+                    <th className="py-3 px-4">الصفة / المهمة</th>
+                    <th className="py-3 px-4">حصص المداومة</th>
+                    <th className="py-3 px-4">الحالة</th>
+                    <th className="py-3 px-4 text-left">إدارة</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {supervisors.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-12 text-center text-sm text-slate-500"
+                      >
+                        <div className="space-y-2">
+                          <p>لا توجد حسابات مشرفين مسجلة بعد.</p>
+                          <button
+                            type="button"
+                            onClick={openCreateSupModal}
+                            className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                          >
+                            إنشاء أول حساب مشرف الآن
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    supervisors.map((sup) => (
+                      <tr key={sup.id} className="hover:bg-slate-50/80">
+                        <td className="py-3.5 px-4 font-semibold text-slate-900">
+                          {sup.fullName}
+                        </td>
+                        <td
+                          className="py-3.5 px-4 text-xs font-mono-num text-slate-600 text-right"
+                          dir="ltr"
+                        >
+                          {sup.username}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700">
+                          {sup.subject || 'مشرف مداومة'}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-slate-800 tabular-nums">
+                          {sup.dutySessionsCount}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {sup.isActive ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 whitespace-nowrap">
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>مفعّل</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 whitespace-nowrap">
+                              <UserX className="w-3.5 h-3.5" />
+                              <span>موقوف</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-left">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditSupModal(sup)}
+                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                              title="تعديل الحساب أو تغيير كلمة المرور"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSupervisor(sup.id)}
+                              className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              title="حذف الحساب"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Supervisor Account Modal (Admin Only) */}
+      {showSupModal && isAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-teal-700" />
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  {editingSupervisor
+                    ? `تعديل حساب ${editingSupervisor.fullName}`
+                    : 'إنشاء حساب مشرف جديد'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSupModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {supError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                {supError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSupervisor} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  الاسم الكامل للمشرف
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={supFullName}
+                  onChange={(e) => setSupFullName(e.target.value)}
+                  placeholder="مثال: المشرف عبد القادر بن عمر"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                />
+              </div>
+
+              {!editingSupervisor && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    اسم المستخدم للدخول (بالإنجليزية بدون مسافات)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={supUsername}
+                    onChange={(e) => setSupUsername(e.target.value)}
+                    placeholder="sup_omar"
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  الصفة / المهمة
+                </label>
+                <input
+                  type="text"
+                  value={supRoleTitle}
+                  onChange={(e) => setSupRoleTitle(e.target.value)}
+                  placeholder="مشرف تربوي / مشرف مداومة"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  {editingSupervisor
+                    ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)'
+                    : 'كلمة المرور'}
+                </label>
+                <input
+                  type="password"
+                  required={!editingSupervisor}
+                  minLength={4}
+                  dir="ltr"
+                  value={supPassword}
+                  onChange={(e) => setSupPassword(e.target.value)}
+                  placeholder="••••••"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
+                />
+              </div>
+
+              {editingSupervisor && (
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={supIsActive}
+                    onChange={(e) => setSupIsActive(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                  />
+                  <span>الحساب مفعّل ويمكن للمشرف تسجيل الدخول</span>
+                </label>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSupModal(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSup}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                >
+                  {savingSup ? 'جاري الحفظ...' : 'حفظ الحساب'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

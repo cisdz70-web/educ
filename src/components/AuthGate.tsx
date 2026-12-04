@@ -102,10 +102,10 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             <span className="whitespace-nowrap shrink-0">لوحة المتابعة</span>
             <span className="whitespace-nowrap shrink-0">سجل الغيابات</span>
             <span className="whitespace-nowrap shrink-0">الأقسام والتلاميذ</span>
-            <span className="whitespace-nowrap shrink-0">حسابات الأساتذة</span>
+            <span className="whitespace-nowrap shrink-0">المداومة والمشرفون</span>
           </nav>
           <span className="text-xs font-medium text-teal-700 whitespace-nowrap shrink-0">
-            بوابة إدارة المتوسطة
+            بوابة المتوسطة
           </span>
         </div>
       </header>
@@ -266,7 +266,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                       تسجيل الدخول إلى المنصة
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      أدخل اسم المستخدم وكلمة المرور (للإدارة أو الأستاذ).
+                      أدخل اسم المستخدم وكلمة المرور (للإدارة أو المشرف المداوم).
                     </p>
                   </div>
 
@@ -291,7 +291,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                         dir="ltr"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="admin أو اسم مستخدم الأستاذ"
+                        placeholder="admin أو اسم مستخدم المشرف"
                         className="w-full pr-9 pl-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-700 text-left"
                       />
                     </div>
@@ -326,7 +326,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                   <div className="pt-2 flex items-center gap-2 text-xs text-slate-500">
                     <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
                     <span>
-                      مخصص لحساب إدارة المتوسطة لمتابعة الغيابات وإدارة حسابات الأساتذة
+                      مخصص لحساب الإدارة والمشرفين لمتابعة الغيابات والمداومة
                     </span>
                   </div>
                 </form>
@@ -339,7 +339,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       <footer className="border-t border-slate-200 bg-white">
         <div className="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
           <span>منصة حاضر لإدارة الغيابات المدرسية</span>
-          <span>حساب إدارة موحد · حسابات داخلية للأساتذة</span>
+          <span>حساب إدارة موحد · حسابات للمشرفين والأساتذة</span>
         </div>
       </footer>
     </div>

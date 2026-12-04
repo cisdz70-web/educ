@@ -4,7 +4,7 @@ export interface AccountProfile {
   id: number;
   username: string;
   fullName: string;
-  role: 'admin' | 'teacher' | string;
+  role: 'admin' | 'teacher' | 'supervisor' | string;
   subject: string;
   isActive: boolean;
 }
@@ -13,6 +13,17 @@ export interface TeacherAccountItem extends AccountProfile {
   createdAt: string;
   assignedClassesCount: number;
   assignedClassNames: string[];
+}
+
+export interface SupervisorAccountItem extends AccountProfile {
+  createdAt: string;
+  dutySessionsCount: number;
+}
+
+export interface StaffTeacherOption {
+  id: number;
+  fullName: string;
+  subject: string;
 }
 
 export interface ClassItem {
@@ -53,8 +64,34 @@ export interface AttendanceSessionInfo {
   subject: string;
   teacherUid: string;
   teacherName: string;
+  isDutyCover?: boolean;
+  absentTeacherName?: string;
+  supervisorAccountId?: number | null;
+  supervisorName?: string;
   notes: string;
   submittedAt: string;
+}
+
+export interface DutySessionItem {
+  id: number;
+  classId: number;
+  className: string;
+  gradeLevel: string;
+  room: string;
+  date: string;
+  period: string;
+  subject: string;
+  absentTeacherName: string;
+  supervisorAccountId: number | null;
+  supervisorName: string;
+  notes: string;
+  submittedAt: string;
+  counts: {
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+  };
 }
 
 export interface RosterEntry {
@@ -89,6 +126,9 @@ export interface AttendanceLogItem {
   className: string;
   gradeLevel: string;
   subject: string;
+  isDutyCover?: boolean;
+  absentTeacherName?: string;
+  supervisorName?: string;
 }
 
 export interface AnalyticsSummary {
@@ -140,6 +180,9 @@ export interface AnalyticsSummary {
     period: string;
     subject: string;
     teacherName: string;
+    isDutyCover?: boolean;
+    absentTeacherName?: string;
+    supervisorName?: string;
     notes: string;
     submittedAt: string;
     counts: {

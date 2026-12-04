@@ -21,7 +21,7 @@ export const accounts = pgTable('accounts', {
   id: serial('id').primaryKey(),
   username: text('username').notNull().unique(),
   fullName: text('full_name').notNull(),
-  role: text('role').notNull().default('teacher'), // 'admin' | 'teacher'
+  role: text('role').notNull().default('teacher'), // 'admin' | 'teacher' | 'supervisor'
   subject: text('subject').notNull().default(''),
   passwordHash: text('password_hash').notNull(),
   isActive: boolean('is_active').notNull().default(true),
@@ -77,6 +77,13 @@ export const attendanceSessions = pgTable(
     subject: text('subject').notNull().default(''),
     teacherUid: text('teacher_uid').notNull(),
     teacherName: text('teacher_name').notNull(),
+    isDutyCover: boolean('is_duty_cover').notNull().default(false),
+    absentTeacherName: text('absent_teacher_name').notNull().default(''),
+    supervisorAccountId: integer('supervisor_account_id').references(
+      () => accounts.id,
+      { onDelete: 'set null' }
+    ),
+    supervisorName: text('supervisor_name').notNull().default(''),
     notes: text('notes').notNull().default(''),
     submittedAt: timestamp('submitted_at').defaultNow().notNull(),
   },

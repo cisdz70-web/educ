@@ -118,6 +118,7 @@ export function exportLogsToCsv(logs: AttendanceLogItem[], filename: string) {
     'التبرير / الملاحظة',
     'هاتف الولي',
     'مسجل من طرف',
+    'الأستاذ الغائب (في المداومة)',
   ];
 
   const escapeCell = (val: string) => {
@@ -137,6 +138,7 @@ export function exportLogsToCsv(logs: AttendanceLogItem[], filename: string) {
       log.justification,
       log.guardianPhone,
       log.recordedByName,
+      log.isDutyCover ? log.absentTeacherName || '' : '',
     ]
       .map(escapeCell)
       .join(',')

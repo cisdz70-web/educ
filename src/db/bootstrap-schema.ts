@@ -61,10 +61,16 @@ const NEON_SCHEMA_STATEMENTS = [
     "subject" text DEFAULT '' NOT NULL,
     "teacher_uid" text NOT NULL,
     "teacher_name" text NOT NULL,
+    "is_duty_cover" boolean DEFAULT false NOT NULL,
+    "absent_teacher_name" text DEFAULT '' NOT NULL,
+    "supervisor_account_id" integer,
+    "supervisor_name" text DEFAULT '' NOT NULL,
     "notes" text DEFAULT '' NOT NULL,
     "submitted_at" timestamp DEFAULT now() NOT NULL,
     CONSTRAINT "attendance_sessions_class_id_classes_id_fk"
-      FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade
+      FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade,
+    CONSTRAINT "attendance_sessions_supervisor_account_id_accounts_id_fk"
+      FOREIGN KEY ("supervisor_account_id") REFERENCES "public"."accounts"("id") ON DELETE set null
   );`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "attendance_sessions_class_date_period_idx"
     ON "attendance_sessions" ("class_id", "date", "period");`,
@@ -91,6 +97,13 @@ const NEON_SCHEMA_STATEMENTS = [
     ON "attendance_records" ("session_id", "student_id");`,
 ];
 
+const ATTENDANCE_SESSION_DUTY_MIGRATIONS = [
+  `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "is_duty_cover" boolean DEFAULT false NOT NULL;`,
+  `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "absent_teacher_name" text DEFAULT '' NOT NULL;`,
+  `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "supervisor_account_id" integer REFERENCES "public"."accounts"("id") ON DELETE set null;`,
+  `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "supervisor_name" text DEFAULT '' NOT NULL;`,
+];
+
 export async function ensureNeonSchemaReady(): Promise<void> {
   if (schemaVerifiedInIsolate) {
     return;
@@ -104,16 +117,28 @@ export async function ensureNeonSchemaReady(): Promise<void> {
 
   // Fast read-only check so existing Neon databases with data are never touched unnecessarily
   const check = await queryRaw(
-    `SELECT to_regclass('public.accounts') AS accounts_tbl, to_regclass('public.school_settings') AS settings_tbl;`
+    `SELECT
+      to_regclass('public.accounts') AS accounts_tbl,
+      to_regclass('public.school_settings') AS settings_tbl,
+      to_regclass('public.attendance_sessions') AS sessions_tbl,
+      (SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'attendance_sessions' AND column_name = 'is_duty_cover' LIMIT 1) AS duty_col;`
   );
   const row = check.rows[0];
-  if (row?.accounts_tbl && row?.settings_tbl) {
+  if (row?.accounts_tbl && row?.settings_tbl && row?.sessions_tbl) {
+    if (!row?.duty_col) {
+      for (const alterSql of ATTENDANCE_SESSION_DUTY_MIGRATIONS) {
+        await queryRaw(alterSql);
+      }
+    }
     schemaVerifiedInIsolate = true;
     return;
   }
 
   for (const ddl of NEON_SCHEMA_STATEMENTS) {
     await queryRaw(ddl);
+  }
+  for (const alterSql of ATTENDANCE_SESSION_DUTY_MIGRATIONS) {
+    await queryRaw(alterSql);
   }
   schemaVerifiedInIsolate = true;
 }

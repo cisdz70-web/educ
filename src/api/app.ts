@@ -3,6 +3,7 @@ import {
   clearSessionCookie,
   requireAdmin,
   requireAuth,
+  requireSupervisorOrAdmin,
   setSessionCookie,
   type AppEnv,
   type WorkerBindings,
@@ -17,10 +18,15 @@ import { ensureNeonSchemaReady } from '../db/bootstrap-schema.ts';
 import {
   authenticateWithCredentials,
   bootstrapAdminAccount,
+  createSupervisorAccount,
   createTeacherAccount,
+  deleteSupervisorAccount,
   deleteTeacherAccount,
   getAuthBootstrapStatus,
+  listStaffTeachersForDuty,
+  listSupervisorAccounts,
   listTeacherAccounts,
+  updateSupervisorAccount,
   updateTeacherAccount,
 } from '../db/accounts.ts';
 import {
@@ -33,6 +39,7 @@ import {
   getAttendanceSessionRoster,
   getAuthorizedClasses,
   getClassStudentsWithStats,
+  getDutyCoverSessions,
   seedSampleSchoolData,
   submitAttendanceSession,
   updateAbsenceAlertThreshold,
@@ -294,6 +301,128 @@ export function createApiApp() {
     }
   });
 
+  // Supervisor Accounts Management (Admin only)
+  app.get('/api/supervisors', requireAuth, requireAdmin, async (c) => {
+    try {
+      const supervisors = await listSupervisorAccounts();
+      return c.json({ supervisors });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب حسابات المشرفين' },
+        500
+      );
+    }
+  });
+
+  app.post('/api/supervisors', requireAuth, requireAdmin, async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const { username, fullName, subject, password } = body || {};
+      if (!username || !fullName || !password) {
+        return c.json(
+          {
+            error: 'يرجى إدخال اسم المستخدم والاسم الكامل وكلمة المرور للمشرف.',
+          },
+          400
+        );
+      }
+      const result = await createSupervisorAccount({
+        username: String(username),
+        fullName: String(fullName),
+        subject: subject ? String(subject) : '',
+        password: String(password),
+      });
+      if ('error' in result) {
+        return c.json({ error: result.error }, 400);
+      }
+      return c.json({ supervisor: result.account }, 201);
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر إنشاء حساب المشرف' },
+        500
+      );
+    }
+  });
+
+  app.patch('/api/supervisors/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const supervisorId = Number(c.req.param('id'));
+      if (!Number.isInteger(supervisorId) || supervisorId <= 0) {
+        return c.json({ error: 'معرّف المشرف غير صالح.' }, 400);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const updated = await updateSupervisorAccount(supervisorId, body || {});
+      if (!updated) {
+        return c.json({ error: 'حساب المشرف غير موجود.' }, 404);
+      }
+      return c.json({ supervisor: updated });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر تحديث حساب المشرف' },
+        500
+      );
+    }
+  });
+
+  app.delete('/api/supervisors/:id', requireAuth, requireAdmin, async (c) => {
+    try {
+      const supervisorId = Number(c.req.param('id'));
+      if (!Number.isInteger(supervisorId) || supervisorId <= 0) {
+        return c.json({ error: 'معرّف المشرف غير صالح.' }, 400);
+      }
+      const deleted = await deleteSupervisorAccount(supervisorId);
+      if (!deleted) {
+        return c.json({ error: 'حساب المشرف غير موجود.' }, 404);
+      }
+      return c.json({ success: true });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر حذف حساب المشرف' },
+        500
+      );
+    }
+  });
+
+  // Minimal active teacher list for Supervisor Duty Mode (Admin + Supervisors only)
+  app.get(
+    '/api/staff/teachers',
+    requireAuth,
+    requireSupervisorOrAdmin,
+    async (c) => {
+      try {
+        const teachers = await listStaffTeachersForDuty();
+        return c.json({ teachers });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر جلب قائمة الأساتذة' },
+          500
+        );
+      }
+    }
+  );
+
+  // Duty-cover sessions log (Admin + Supervisors only)
+  app.get(
+    '/api/duty-sessions',
+    requireAuth,
+    requireSupervisorOrAdmin,
+    async (c) => {
+      try {
+        const rawClassId = c.req.query('classId');
+        const classId = rawClassId ? Number(rawClassId) : undefined;
+        const date = c.req.query('date') || undefined;
+        const search = c.req.query('search') || undefined;
+        const sessions = await getDutyCoverSessions({ classId, date, search });
+        return c.json({ sessions });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر جلب سجل المداومات' },
+          500
+        );
+      }
+    }
+  );
+
   // Classes
   app.get('/api/classes', requireAuth, async (c) => {
     try {
@@ -475,7 +604,16 @@ export function createApiApp() {
   app.post('/api/attendance/session', requireAuth, async (c) => {
     try {
       const body = await c.req.json().catch(() => ({}));
-      const { classId, date, period, subject, notes, entries } = body || {};
+      const {
+        classId,
+        date,
+        period,
+        subject,
+        notes,
+        isDutyCover,
+        absentTeacherName,
+        entries,
+      } = body || {};
       const parsedClassId = Number(classId);
       if (
         !Number.isInteger(parsedClassId) ||
@@ -486,6 +624,19 @@ export function createApiApp() {
       ) {
         return c.json({ error: 'بيانات ورقة الغياب غير مكتملة.' }, 400);
       }
+      const account = c.get('account');
+      const effectiveDutyCover =
+        account.role === 'supervisor' || Boolean(isDutyCover);
+      const cleanAbsentTeacher =
+        typeof absentTeacherName === 'string' ? absentTeacherName.trim() : '';
+
+      if (effectiveDutyCover && cleanAbsentTeacher.length < 2) {
+        return c.json(
+          { error: 'يرجى كتابة اسم الأستاذ الغائب لتسجيل حصة المداومة.' },
+          400
+        );
+      }
+
       const result = await submitAttendanceSession(
         {
           classId: parsedClassId,
@@ -493,9 +644,11 @@ export function createApiApp() {
           period: String(period),
           subject: subject ? String(subject) : undefined,
           notes: notes ? String(notes) : '',
+          isDutyCover: effectiveDutyCover,
+          absentTeacherName: cleanAbsentTeacher,
           entries,
         },
-        c.get('account')
+        account
       );
       if (!result) {
         return c.json(
@@ -505,7 +658,11 @@ export function createApiApp() {
       }
       return c.json(result);
     } catch (error: any) {
-      return c.json({ error: error.message || 'تعذر حفظ ورقة الغياب' }, 500);
+      const message = error?.message || 'تعذر حفظ ورقة الغياب';
+      const status = message.includes('يرجى كتابة اسم الأستاذ الغائب')
+        ? 400
+        : 500;
+      return c.json({ error: message }, status);
     }
   });
 

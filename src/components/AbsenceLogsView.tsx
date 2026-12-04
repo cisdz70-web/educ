@@ -326,7 +326,12 @@ export function AbsenceLogsView({
                       {item.justification || '—'}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
-                      {item.recordedByName}
+                      <div>{item.recordedByName}</div>
+                      {item.isDutyCover && item.absentTeacherName && (
+                        <div className="text-[11px] text-rose-700 mt-0.5">
+                          عن الأستاذ: {item.absentTeacherName}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 font-mono-num">
                       <span dir="ltr">{item.guardianPhone || '—'}</span>

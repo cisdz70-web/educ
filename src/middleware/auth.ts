@@ -92,3 +92,20 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   await next();
 };
+
+export const requireSupervisorOrAdmin: MiddlewareHandler<AppEnv> = async (
+  c,
+  next
+) => {
+  const account = c.get('account');
+  if (
+    !account ||
+    (account.role !== 'admin' && account.role !== 'supervisor')
+  ) {
+    return c.json(
+      { error: 'هذه العملية متاحة لحساب الإدارة أو المشرفين فقط.' },
+      403
+    );
+  }
+  await next();
+};

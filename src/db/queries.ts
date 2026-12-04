@@ -22,14 +22,15 @@ const VALID_STATUSES: ReadonlySet<string> = new Set([
 export async function getAuthorizedClasses(account: PublicAccount) {
   try {
     const db = getDb();
-    const classRows =
-      account.role === 'admin'
-        ? await db.select().from(classes).orderBy(desc(classes.createdAt))
-        : await db
-            .select()
-            .from(classes)
-            .where(eq(classes.teacherAccountId, account.id))
-            .orderBy(desc(classes.createdAt));
+    const canViewAllClasses =
+      account.role === 'admin' || account.role === 'supervisor';
+    const classRows = canViewAllClasses
+      ? await db.select().from(classes).orderBy(desc(classes.createdAt))
+      : await db
+          .select()
+          .from(classes)
+          .where(eq(classes.teacherAccountId, account.id))
+          .orderBy(desc(classes.createdAt));
 
     if (classRows.length === 0) {
       return [];
@@ -98,7 +99,7 @@ export async function verifyClassAccess(
     const classItem = rows[0];
     if (!classItem) return null;
 
-    if (account.role === 'admin') {
+    if (account.role === 'admin' || account.role === 'supervisor') {
       return classItem;
     }
 
@@ -441,6 +442,8 @@ export async function submitAttendanceSession(
     period: string;
     subject?: string;
     notes?: string;
+    isDutyCover?: boolean;
+    absentTeacherName?: string;
     entries: Array<{
       studentId: number;
       status: string;
@@ -454,8 +457,16 @@ export async function submitAttendanceSession(
     const classItem = await verifyClassAccess(input.classId, account);
     if (!classItem) return null;
 
+    const isDuty =
+      account.role === 'supervisor' || Boolean(input.isDutyCover);
+    const cleanAbsentTeacher = (input.absentTeacherName || '').trim();
+    if (isDuty && cleanAbsentTeacher.length < 2) {
+      throw new Error('يرجى كتابة اسم الأستاذ الغائب لتسجيل حصة المداومة.');
+    }
+
     const actorKey = `account:${account.id}`;
     const actorName = account.fullName || account.username;
+    const recordedByDisplay = isDuty ? `${actorName} (مداومة)` : actorName;
 
     const [session] = await db
       .insert(attendanceSessions)
@@ -466,6 +477,10 @@ export async function submitAttendanceSession(
         subject: (input.subject || classItem.subject).trim(),
         teacherUid: actorKey,
         teacherName: actorName,
+        isDutyCover: isDuty,
+        absentTeacherName: isDuty ? cleanAbsentTeacher : '',
+        supervisorAccountId: isDuty ? account.id : null,
+        supervisorName: isDuty ? actorName : '',
         notes: (input.notes || '').trim(),
         submittedAt: new Date(),
       })
@@ -479,6 +494,10 @@ export async function submitAttendanceSession(
           subject: (input.subject || classItem.subject).trim(),
           teacherUid: actorKey,
           teacherName: actorName,
+          isDutyCover: isDuty,
+          absentTeacherName: isDuty ? cleanAbsentTeacher : '',
+          supervisorAccountId: isDuty ? account.id : null,
+          supervisorName: isDuty ? actorName : '',
           notes: (input.notes || '').trim(),
           submittedAt: new Date(),
         },
@@ -510,7 +529,7 @@ export async function submitAttendanceSession(
           status: cleanStatus,
           justification: cleanJust,
           recordedByUid: actorKey,
-          recordedByName: actorName,
+          recordedByName: recordedByDisplay,
           updatedAt: new Date(),
         })
         .onConflictDoUpdate({
@@ -519,7 +538,7 @@ export async function submitAttendanceSession(
             status: cleanStatus,
             justification: cleanJust,
             recordedByUid: actorKey,
-            recordedByName: actorName,
+            recordedByName: recordedByDisplay,
             updatedAt: new Date(),
           },
         });
@@ -529,6 +548,12 @@ export async function submitAttendanceSession(
     return { session, updatedCount };
   } catch (error) {
     console.error('Database query failed in submitAttendanceSession:', error);
+    if (
+      error instanceof Error &&
+      error.message.includes('يرجى كتابة اسم الأستاذ الغائب')
+    ) {
+      throw error;
+    }
     throw new Error('تعذر حفظ ورقة الغيابات.', { cause: error });
   }
 }
@@ -584,10 +609,17 @@ export async function getAttendanceLogs(
         className: classes.name,
         gradeLevel: classes.gradeLevel,
         subject: classes.subject,
+        isDutyCover: attendanceSessions.isDutyCover,
+        absentTeacherName: attendanceSessions.absentTeacherName,
+        supervisorName: attendanceSessions.supervisorName,
       })
       .from(attendanceRecords)
       .innerJoin(students, eq(attendanceRecords.studentId, students.id))
       .innerJoin(classes, eq(attendanceRecords.classId, classes.id))
+      .innerJoin(
+        attendanceSessions,
+        eq(attendanceRecords.sessionId, attendanceSessions.id)
+      )
       .where(and(...conditions))
       .orderBy(desc(attendanceRecords.date), desc(attendanceRecords.updatedAt));
 
@@ -598,11 +630,108 @@ export async function getAttendanceLogs(
       (r) =>
         r.studentName.toLowerCase().includes(searchTerm) ||
         r.studentCode.toLowerCase().includes(searchTerm) ||
-        r.className.toLowerCase().includes(searchTerm)
+        r.className.toLowerCase().includes(searchTerm) ||
+        r.absentTeacherName.toLowerCase().includes(searchTerm) ||
+        r.supervisorName.toLowerCase().includes(searchTerm)
     );
   } catch (error) {
     console.error('Database query failed in getAttendanceLogs:', error);
     throw new Error('تعذر جلب سجل الغيابات.', { cause: error });
+  }
+}
+
+export async function getDutyCoverSessions(filters?: {
+  date?: string;
+  classId?: number;
+  search?: string;
+}) {
+  try {
+    const db = getDb();
+    const conditions = [eq(attendanceSessions.isDutyCover, true)];
+    if (filters?.date) {
+      conditions.push(eq(attendanceSessions.date, filters.date));
+    }
+    if (filters?.classId && Number.isInteger(filters.classId)) {
+      conditions.push(eq(attendanceSessions.classId, filters.classId));
+    }
+
+    const sessionRows = await db
+      .select({
+        id: attendanceSessions.id,
+        classId: attendanceSessions.classId,
+        className: classes.name,
+        gradeLevel: classes.gradeLevel,
+        room: classes.room,
+        date: attendanceSessions.date,
+        period: attendanceSessions.period,
+        subject: attendanceSessions.subject,
+        absentTeacherName: attendanceSessions.absentTeacherName,
+        supervisorAccountId: attendanceSessions.supervisorAccountId,
+        supervisorName: attendanceSessions.supervisorName,
+        notes: attendanceSessions.notes,
+        submittedAt: attendanceSessions.submittedAt,
+      })
+      .from(attendanceSessions)
+      .innerJoin(classes, eq(attendanceSessions.classId, classes.id))
+      .where(and(...conditions))
+      .orderBy(desc(attendanceSessions.date), desc(attendanceSessions.submittedAt))
+      .limit(100);
+
+    if (sessionRows.length === 0) {
+      return [];
+    }
+
+    const sessionIds = sessionRows.map((s) => s.id);
+    const records = await db
+      .select({
+        sessionId: attendanceRecords.sessionId,
+        status: attendanceRecords.status,
+      })
+      .from(attendanceRecords)
+      .where(inArray(attendanceRecords.sessionId, sessionIds));
+
+    const countsMap = new Map<
+      number,
+      { present: number; absent: number; late: number; excused: number }
+    >();
+    for (const r of records) {
+      const curr = countsMap.get(r.sessionId) || {
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+      };
+      if (r.status === 'present') curr.present += 1;
+      else if (r.status === 'absent') curr.absent += 1;
+      else if (r.status === 'late') curr.late += 1;
+      else if (r.status === 'excused') curr.excused += 1;
+      countsMap.set(r.sessionId, curr);
+    }
+
+    const mapped = sessionRows.map((s) => ({
+      ...s,
+      counts: countsMap.get(s.id) || {
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+      },
+    }));
+
+    const searchTerm = (filters?.search || '').trim().toLowerCase();
+    if (!searchTerm) return mapped;
+
+    return mapped.filter(
+      (s) =>
+        s.className.toLowerCase().includes(searchTerm) ||
+        s.absentTeacherName.toLowerCase().includes(searchTerm) ||
+        s.supervisorName.toLowerCase().includes(searchTerm) ||
+        s.subject.toLowerCase().includes(searchTerm) ||
+        s.notes.toLowerCase().includes(searchTerm)
+    );
+  } catch (error) {
+    console.error('Database query failed in getDutyCoverSessions:', error);
+    throw new Error('تعذر جلب سجل حصص المداومة.', { cause: error });
   }
 }
 
@@ -916,6 +1045,9 @@ export async function getAnalyticsSummary(
         period: s.period,
         subject: s.subject,
         teacherName: s.teacherName,
+        isDutyCover: s.isDutyCover,
+        absentTeacherName: s.absentTeacherName,
+        supervisorName: s.supervisorName,
         notes: s.notes,
         submittedAt: s.submittedAt,
         counts,

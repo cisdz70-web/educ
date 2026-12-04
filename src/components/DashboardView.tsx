@@ -361,7 +361,19 @@ export function DashboardView({
                       {sess.className}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5 tabular-nums">
-                      <span>{sess.teacherName}</span>
+                      <span>
+                        {sess.isDutyCover
+                          ? `مداومة: ${sess.supervisorName || sess.teacherName}`
+                          : sess.teacherName}
+                      </span>
+                      {sess.isDutyCover && sess.absentTeacherName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-rose-700 font-medium">
+                            غياب الأستاذ: {sess.absentTeacherName}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span>{formatArabicDate(sess.date)}</span>
                       <span aria-hidden="true">·</span>
