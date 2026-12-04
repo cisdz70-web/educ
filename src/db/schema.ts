@@ -170,9 +170,84 @@ export const studentAbsenceNotices = pgTable(
   ]
 );
 
+export const teacherSchedules = pgTable(
+  'teacher_schedules',
+  {
+    id: serial('id').primaryKey(),
+    teacherAccountId: integer('teacher_account_id')
+      .references(() => accounts.id, { onDelete: 'cascade' })
+      .notNull(),
+    classId: integer('class_id')
+      .references(() => classes.id, { onDelete: 'cascade' })
+      .notNull(),
+    dayOfWeek: integer('day_of_week').notNull(), // 0 (الأحد) .. 4 (الخميس)
+    period: text('period').notNull(),
+    room: text('room').notNull().default(''),
+    subject: text('subject').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('teacher_schedules_teacher_day_period_idx').on(
+      table.teacherAccountId,
+      table.dayOfWeek,
+      table.period
+    ),
+    uniqueIndex('teacher_schedules_class_day_period_idx').on(
+      table.classId,
+      table.dayOfWeek,
+      table.period
+    ),
+  ]
+);
+
+export const sessionSubstitutions = pgTable(
+  'session_substitutions',
+  {
+    id: serial('id').primaryKey(),
+    substituteTeacherId: integer('substitute_teacher_id')
+      .references(() => accounts.id, { onDelete: 'cascade' })
+      .notNull(),
+    classId: integer('class_id')
+      .references(() => classes.id, { onDelete: 'cascade' })
+      .notNull(),
+    date: text('date').notNull(),
+    period: text('period').notNull(),
+    room: text('room').notNull().default(''),
+    subject: text('subject').notNull().default(''),
+    reasonType: text('reason_type').notNull().default('free_slot'), // 'absent_teacher' | 'free_slot'
+    absentTeacherId: integer('absent_teacher_id').references(
+      () => accounts.id,
+      { onDelete: 'set null' }
+    ),
+    absentTeacherName: text('absent_teacher_name').notNull().default(''),
+    originalDate: text('original_date').notNull().default(''),
+    originalPeriod: text('original_period').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    createdByAccountId: integer('created_by_account_id').references(
+      () => accounts.id,
+      { onDelete: 'set null' }
+    ),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('session_substitutions_class_date_period_idx').on(
+      table.classId,
+      table.date,
+      table.period
+    ),
+    uniqueIndex('session_substitutions_teacher_date_period_idx').on(
+      table.substituteTeacherId,
+      table.date,
+      table.period
+    ),
+  ]
+);
+
 export const accountsRelations = relations(accounts, ({ many }) => ({
   classes: many(classes),
   classAssignments: many(teacherClassAssignments),
+  schedules: many(teacherSchedules),
+  substitutions: many(sessionSubstitutions),
 }));
 
 export const classesRelations = relations(classes, ({ one, many }) => ({
@@ -181,9 +256,39 @@ export const classesRelations = relations(classes, ({ one, many }) => ({
     references: [accounts.id],
   }),
   teacherAssignments: many(teacherClassAssignments),
+  schedules: many(teacherSchedules),
+  substitutions: many(sessionSubstitutions),
   students: many(students),
   sessions: many(attendanceSessions),
 }));
+
+export const teacherSchedulesRelations = relations(
+  teacherSchedules,
+  ({ one }) => ({
+    teacher: one(accounts, {
+      fields: [teacherSchedules.teacherAccountId],
+      references: [accounts.id],
+    }),
+    classItem: one(classes, {
+      fields: [teacherSchedules.classId],
+      references: [classes.id],
+    }),
+  })
+);
+
+export const sessionSubstitutionsRelations = relations(
+  sessionSubstitutions,
+  ({ one }) => ({
+    substituteTeacher: one(accounts, {
+      fields: [sessionSubstitutions.substituteTeacherId],
+      references: [accounts.id],
+    }),
+    classItem: one(classes, {
+      fields: [sessionSubstitutions.classId],
+      references: [classes.id],
+    }),
+  })
+);
 
 export const teacherClassAssignmentsRelations = relations(
   teacherClassAssignments,

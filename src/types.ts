@@ -278,3 +278,89 @@ export interface AnalyticsSummary {
     recordedByName: string;
   }>;
 }
+
+export type SubstitutionReasonType = 'absent_teacher' | 'free_slot';
+
+export interface TeacherScheduleSlotItem {
+  id: number;
+  teacherAccountId: number;
+  teacherName: string;
+  teacherSubject: string;
+  classId: number;
+  className: string;
+  gradeLevel: string;
+  classRoom: string;
+  dayOfWeek: number; // 0 = Sunday .. 4 = Thursday
+  period: string;
+  room: string;
+  subject: string;
+}
+
+export interface SessionSubstitutionItem {
+  id: number;
+  substituteTeacherId: number;
+  substituteTeacherName: string;
+  classId: number;
+  className: string;
+  gradeLevel: string;
+  date: string;
+  period: string;
+  room: string;
+  subject: string;
+  reasonType: SubstitutionReasonType;
+  absentTeacherId: number | null;
+  absentTeacherName: string;
+  originalDate: string;
+  originalPeriod: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface ResolvedTeacherSlot {
+  source: 'regular' | 'substitution';
+  date: string;
+  dayOfWeek: number;
+  period: string;
+  classId: number;
+  className: string;
+  gradeLevel: string;
+  room: string;
+  subject: string;
+  isSubstitution: boolean;
+  substitutionId: number | null;
+  reasonType: SubstitutionReasonType | null;
+  absentTeacherName: string;
+  originalDate: string;
+  originalPeriod: string;
+  notes: string;
+  sessionSubmitted: boolean;
+  submittedAt: string | null;
+}
+
+export interface TeacherActiveSlotResponse {
+  date: string;
+  time: string;
+  dayOfWeek: number; // 0..6
+  isWeekend: boolean;
+  timeStatus: 'in_period' | 'break' | 'before_hours' | 'after_hours' | 'weekend';
+  matchedPeriod: string | null;
+  nextPeriod: string | null;
+  activeSlot: ResolvedTeacherSlot | null;
+  todaySlots: ResolvedTeacherSlot[];
+}
+
+export interface ClassFreeSlotInfo {
+  classId: number;
+  className: string;
+  gradeLevel: string;
+  defaultRoom: string;
+  freePeriods: string[];
+  occupiedSlots: Array<{
+    period: string;
+    teacherId: number;
+    teacherName: string;
+    subject: string;
+    room: string;
+    isSubstitution: boolean;
+  }>;
+}

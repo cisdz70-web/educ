@@ -6,11 +6,14 @@ import {
   attendanceSessions,
   classes,
   schoolSettings,
+  sessionSubstitutions,
   studentAbsenceNotices,
   students,
   teacherClassAssignments,
+  teacherSchedules,
 } from './schema.ts';
 import type { PublicAccount } from './accounts.ts';
+import { getDayOfWeekFromIsoDate } from '../lib/schedule-utils.ts';
 
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 export type IssuedAbsenceNoticeStage =
@@ -86,11 +89,30 @@ export async function getAuthorizedClasses(account: PublicAccount) {
     if (canViewAllClasses) {
       classRows = await db.select().from(classes).orderBy(desc(classes.createdAt));
     } else {
-      const assignmentRows = await db
-        .select({ classId: teacherClassAssignments.classId })
-        .from(teacherClassAssignments)
-        .where(eq(teacherClassAssignments.teacherAccountId, account.id));
-      const assignedIds = assignmentRows.map((a) => a.classId);
+      const [assignmentRows, scheduleRows, substitutionRows] =
+        await Promise.all([
+          db
+            .select({ classId: teacherClassAssignments.classId })
+            .from(teacherClassAssignments)
+            .where(eq(teacherClassAssignments.teacherAccountId, account.id)),
+          db
+            .select({ classId: teacherSchedules.classId })
+            .from(teacherSchedules)
+            .where(eq(teacherSchedules.teacherAccountId, account.id)),
+          db
+            .select({ classId: sessionSubstitutions.classId })
+            .from(sessionSubstitutions)
+            .where(eq(sessionSubstitutions.substituteTeacherId, account.id)),
+        ]);
+
+      const assignedIds = Array.from(
+        new Set([
+          ...assignmentRows.map((a) => a.classId),
+          ...scheduleRows.map((s) => s.classId),
+          ...substitutionRows.map((sub) => sub.classId),
+        ])
+      );
+
       classRows =
         assignedIds.length > 0
           ? await db
@@ -185,18 +207,44 @@ export async function verifyClassAccess(
       return classItem;
     }
 
-    const assignmentRows = await db
-      .select({ id: teacherClassAssignments.id })
-      .from(teacherClassAssignments)
-      .where(
-        and(
-          eq(teacherClassAssignments.teacherAccountId, account.id),
-          eq(teacherClassAssignments.classId, classId)
+    const [assignmentRows, scheduleRows, substitutionRows] = await Promise.all([
+      db
+        .select({ id: teacherClassAssignments.id })
+        .from(teacherClassAssignments)
+        .where(
+          and(
+            eq(teacherClassAssignments.teacherAccountId, account.id),
+            eq(teacherClassAssignments.classId, classId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1),
+      db
+        .select({ id: teacherSchedules.id })
+        .from(teacherSchedules)
+        .where(
+          and(
+            eq(teacherSchedules.teacherAccountId, account.id),
+            eq(teacherSchedules.classId, classId)
+          )
+        )
+        .limit(1),
+      db
+        .select({ id: sessionSubstitutions.id })
+        .from(sessionSubstitutions)
+        .where(
+          and(
+            eq(sessionSubstitutions.substituteTeacherId, account.id),
+            eq(sessionSubstitutions.classId, classId)
+          )
+        )
+        .limit(1),
+    ]);
 
-    if (assignmentRows.length > 0) {
+    if (
+      assignmentRows.length > 0 ||
+      scheduleRows.length > 0 ||
+      substitutionRows.length > 0
+    ) {
       return classItem;
     }
 
@@ -531,9 +579,77 @@ export async function getAttendanceSessionRoster(
       }
     }
 
+    const dayOfWeek = getDayOfWeekFromIsoDate(date);
+    const [subRows, schedRows] = await Promise.all([
+      db
+        .select({
+          id: sessionSubstitutions.id,
+          room: sessionSubstitutions.room,
+          subject: sessionSubstitutions.subject,
+          reasonType: sessionSubstitutions.reasonType,
+          absentTeacherName: sessionSubstitutions.absentTeacherName,
+          originalDate: sessionSubstitutions.originalDate,
+          originalPeriod: sessionSubstitutions.originalPeriod,
+          substituteTeacherId: sessionSubstitutions.substituteTeacherId,
+        })
+        .from(sessionSubstitutions)
+        .where(
+          and(
+            eq(sessionSubstitutions.classId, classId),
+            eq(sessionSubstitutions.date, date),
+            eq(sessionSubstitutions.period, period)
+          )
+        )
+        .limit(1),
+      dayOfWeek >= 0 && dayOfWeek <= 4
+        ? db
+            .select({
+              id: teacherSchedules.id,
+              room: teacherSchedules.room,
+              subject: teacherSchedules.subject,
+              teacherAccountId: teacherSchedules.teacherAccountId,
+            })
+            .from(teacherSchedules)
+            .where(
+              and(
+                eq(teacherSchedules.classId, classId),
+                eq(teacherSchedules.dayOfWeek, dayOfWeek),
+                eq(teacherSchedules.period, period)
+              )
+            )
+            .limit(1)
+        : Promise.resolve([]),
+    ]);
+
+    const sub = subRows[0] || null;
+    const sched = schedRows[0] || null;
+
     return {
       classItem,
       session,
+      scheduleSlot: sub
+        ? {
+            source: 'substitution' as const,
+            room: sub.room || classItem.room,
+            subject: sub.subject || classItem.subject,
+            isSubstitution: true,
+            reasonType: sub.reasonType,
+            absentTeacherName: sub.absentTeacherName,
+            originalDate: sub.originalDate,
+            originalPeriod: sub.originalPeriod,
+          }
+        : sched
+        ? {
+            source: 'regular' as const,
+            room: sched.room || classItem.room,
+            subject: sched.subject || classItem.subject,
+            isSubstitution: false,
+            reasonType: null,
+            absentTeacherName: '',
+            originalDate: '',
+            originalPeriod: '',
+          }
+        : null,
       roster: studentRows.map((student) => {
         const existing = recordMap.get(student.id);
         const status = (existing?.status as AttendanceStatus) || 'present';

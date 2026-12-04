@@ -7,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
-  Smartphone,
   Users,
 } from 'lucide-react';
 import { apiRequest, setAuthToken } from './lib/api.ts';
@@ -25,6 +24,7 @@ import { AbsenceLogsView } from './components/AbsenceLogsView.tsx';
 import { ClassesView } from './components/ClassesView.tsx';
 import { TeachersView } from './components/TeachersView.tsx';
 import { SupervisorDutyView } from './components/SupervisorDutyView.tsx';
+import { TeacherMobileView } from './components/TeacherMobileView.tsx';
 
 type ActiveTab =
   | 'dashboard'
@@ -371,35 +371,10 @@ export default function App() {
     );
   }
 
-  // If a teacher account logs into the Admin website, guide them directly to the independent Teacher Mobile App
+  // Dedicated Teacher Mobile & Timetable-Synced Roll-Call Workspace
   if (account.role !== 'admin') {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full text-center space-y-5">
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
-            <Smartphone className="w-6 h-6" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="font-display text-xl font-bold text-slate-900">
-              مرحباً، {account.fullName}
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              هذا الموقع مخصص لإدارة المتوسطة ومشرفي التربية في قسم المداومة.
-              لتسجيل غيابات التلاميذ كأستاذ، يرجى تسجيل الدخول عبر تطبيق
-              الأساتذة المستقل المرتبط بهذه المنصة.
-            </p>
-          </div>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="w-full min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer"
-            >
-              تسجيل الخروج
-            </button>
-          </div>
-        </div>
-      </div>
+      <TeacherMobileView account={account} onSignOut={handleSignOut} />
     );
   }
 

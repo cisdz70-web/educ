@@ -143,6 +143,56 @@ const STUDENT_ABSENCE_NOTICES_MIGRATIONS = [
     ON "student_absence_notices" ("student_id", "stage");`,
 ];
 
+const TEACHER_SCHEDULES_AND_SUBSTITUTIONS_MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS "teacher_schedules" (
+    "id" serial PRIMARY KEY NOT NULL,
+    "teacher_account_id" integer NOT NULL,
+    "class_id" integer NOT NULL,
+    "day_of_week" integer NOT NULL,
+    "period" text NOT NULL,
+    "room" text DEFAULT '' NOT NULL,
+    "subject" text DEFAULT '' NOT NULL,
+    "created_at" timestamp DEFAULT now() NOT NULL,
+    CONSTRAINT "teacher_schedules_teacher_account_id_accounts_id_fk"
+      FOREIGN KEY ("teacher_account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade,
+    CONSTRAINT "teacher_schedules_class_id_classes_id_fk"
+      FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade
+  );`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "teacher_schedules_teacher_day_period_idx"
+    ON "teacher_schedules" ("teacher_account_id", "day_of_week", "period");`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "teacher_schedules_class_day_period_idx"
+    ON "teacher_schedules" ("class_id", "day_of_week", "period");`,
+  `CREATE TABLE IF NOT EXISTS "session_substitutions" (
+    "id" serial PRIMARY KEY NOT NULL,
+    "substitute_teacher_id" integer NOT NULL,
+    "class_id" integer NOT NULL,
+    "date" text NOT NULL,
+    "period" text NOT NULL,
+    "room" text DEFAULT '' NOT NULL,
+    "subject" text DEFAULT '' NOT NULL,
+    "reason_type" text DEFAULT 'free_slot' NOT NULL,
+    "absent_teacher_id" integer,
+    "absent_teacher_name" text DEFAULT '' NOT NULL,
+    "original_date" text DEFAULT '' NOT NULL,
+    "original_period" text DEFAULT '' NOT NULL,
+    "notes" text DEFAULT '' NOT NULL,
+    "created_by_account_id" integer,
+    "created_at" timestamp DEFAULT now() NOT NULL,
+    CONSTRAINT "session_substitutions_substitute_teacher_id_accounts_id_fk"
+      FOREIGN KEY ("substitute_teacher_id") REFERENCES "public"."accounts"("id") ON DELETE cascade,
+    CONSTRAINT "session_substitutions_class_id_classes_id_fk"
+      FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade,
+    CONSTRAINT "session_substitutions_absent_teacher_id_accounts_id_fk"
+      FOREIGN KEY ("absent_teacher_id") REFERENCES "public"."accounts"("id") ON DELETE set null,
+    CONSTRAINT "session_substitutions_created_by_account_id_accounts_id_fk"
+      FOREIGN KEY ("created_by_account_id") REFERENCES "public"."accounts"("id") ON DELETE set null
+  );`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "session_substitutions_class_date_period_idx"
+    ON "session_substitutions" ("class_id", "date", "period");`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "session_substitutions_teacher_date_period_idx"
+    ON "session_substitutions" ("substitute_teacher_id", "date", "period");`,
+];
+
 export async function ensureNeonSchemaReady(): Promise<void> {
   if (schemaVerifiedInIsolate) {
     return;
@@ -162,6 +212,8 @@ export async function ensureNeonSchemaReady(): Promise<void> {
       to_regclass('public.attendance_sessions') AS sessions_tbl,
       to_regclass('public.teacher_class_assignments') AS assignments_tbl,
       to_regclass('public.student_absence_notices') AS notices_tbl,
+      to_regclass('public.teacher_schedules') AS schedules_tbl,
+      to_regclass('public.session_substitutions') AS substitutions_tbl,
       (SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'attendance_sessions' AND column_name = 'is_duty_cover' LIMIT 1) AS duty_col;`
   );
   const row = check.rows[0];
@@ -181,6 +233,11 @@ export async function ensureNeonSchemaReady(): Promise<void> {
         await queryRaw(noticeSql);
       }
     }
+    if (!row?.schedules_tbl || !row?.substitutions_tbl) {
+      for (const schedSql of TEACHER_SCHEDULES_AND_SUBSTITUTIONS_MIGRATIONS) {
+        await queryRaw(schedSql);
+      }
+    }
     schemaVerifiedInIsolate = true;
     return;
   }
@@ -196,6 +253,9 @@ export async function ensureNeonSchemaReady(): Promise<void> {
   }
   for (const noticeSql of STUDENT_ABSENCE_NOTICES_MIGRATIONS) {
     await queryRaw(noticeSql);
+  }
+  for (const schedSql of TEACHER_SCHEDULES_AND_SUBSTITUTIONS_MIGRATIONS) {
+    await queryRaw(schedSql);
   }
   schemaVerifiedInIsolate = true;
 }

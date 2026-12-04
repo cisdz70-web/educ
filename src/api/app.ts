@@ -48,6 +48,18 @@ import {
   updateAttendanceRecordEntry,
   updateClassRecord,
 } from '../db/queries.ts';
+import {
+  createSessionSubstitution,
+  deleteSessionSubstitution,
+  deleteTeacherScheduleSlot,
+  getClassFreeSlotsForDate,
+  getTeacherWeeklySchedule,
+  listAllWeeklySchedules,
+  listSessionSubstitutions,
+  resolveTeacherActiveSlot,
+  upsertTeacherScheduleSlot,
+} from '../db/schedules.ts';
+import { getAlgiersServerDateTime } from '../lib/schedule-utils.ts';
 
 export type { WorkerBindings };
 
@@ -834,6 +846,345 @@ export function createApiApp() {
       return c.json(result);
     } catch (error: any) {
       return c.json({ error: error.message || 'تعذر تعبئة البيانات' }, 500);
+    }
+  });
+
+  // ── Weekly Teacher Schedules & Phone Time-Sync & Substitutions ───────────────
+
+  // Admin: list all weekly schedules across teachers
+  app.get('/api/schedules', requireAuth, requireAdmin, async (c) => {
+    try {
+      const schedules = await listAllWeeklySchedules();
+      return c.json({ schedules });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب التوقيت الأسبوعي.' },
+        500
+      );
+    }
+  });
+
+  // Admin: get weekly schedule for a specific teacher
+  app.get(
+    '/api/teachers/:id/schedule',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const teacherId = Number(c.req.param('id'));
+        if (!Number.isInteger(teacherId) || teacherId <= 0) {
+          return c.json({ error: 'معرّف الأستاذ غير صالح.' }, 400);
+        }
+        const slots = await getTeacherWeeklySchedule(teacherId);
+        return c.json({ slots });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر جلب توقيت الأستاذ.' },
+          500
+        );
+      }
+    }
+  );
+
+  // Admin: upsert a slot in a teacher's weekly timetable
+  app.put(
+    '/api/teachers/:id/schedule',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const teacherId = Number(c.req.param('id'));
+        if (!Number.isInteger(teacherId) || teacherId <= 0) {
+          return c.json({ error: 'معرّف الأستاذ غير صالح.' }, 400);
+        }
+        const body = await c.req.json().catch(() => ({}));
+        const classId = Number(body?.classId);
+        const dayOfWeek = Number(body?.dayOfWeek);
+        const period = String(body?.period || '').trim();
+        const room = body?.room !== undefined ? String(body.room) : '';
+        const subject = body?.subject !== undefined ? String(body.subject) : '';
+
+        if (
+          !Number.isInteger(classId) ||
+          classId <= 0 ||
+          !Number.isInteger(dayOfWeek) ||
+          !period
+        ) {
+          return c.json(
+            { error: 'يرجى تحديد اليوم والحصة الزمنية والقسم الدراسي.' },
+            400
+          );
+        }
+
+        const slot = await upsertTeacherScheduleSlot({
+          teacherAccountId: teacherId,
+          classId,
+          dayOfWeek,
+          period,
+          room,
+          subject,
+        });
+        return c.json({ slot }, 201);
+      } catch (error: any) {
+        const msg = error?.message || 'تعذر حفظ الحصة في التوقيت الأسبوعي.';
+        const status =
+          msg.includes('مبرمج مسبقاً') ||
+          msg.includes('غير صالح') ||
+          msg.includes('غير موجود')
+            ? 400
+            : 500;
+        return c.json({ error: msg }, status);
+      }
+    }
+  );
+
+  // Admin: delete a slot from a teacher's weekly timetable
+  app.delete(
+    '/api/teachers/:id/schedule/:slotId',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const teacherId = Number(c.req.param('id'));
+        const slotId = Number(c.req.param('slotId'));
+        if (
+          !Number.isInteger(teacherId) ||
+          teacherId <= 0 ||
+          !Number.isInteger(slotId) ||
+          slotId <= 0
+        ) {
+          return c.json({ error: 'المعرّف غير صالح.' }, 400);
+        }
+        const deleted = await deleteTeacherScheduleSlot(teacherId, slotId);
+        if (!deleted) {
+          return c.json({ error: 'الحصة غير موجودة في التوقيت.' }, 404);
+        }
+        return c.json({ success: true });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر حذف الحصة من التوقيت.' },
+          500
+        );
+      }
+    }
+  );
+
+  // Teacher (or Admin inspecting ?teacherId=): get own weekly schedule & active substitutions
+  app.get('/api/teacher/schedule', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (account.role !== 'teacher' && account.role !== 'admin') {
+        return c.json(
+          { error: 'التوقيت الأسبوعي مخصص للأساتذة والإدارة.' },
+          403
+        );
+      }
+      const requestedId = Number(c.req.query('teacherId'));
+      const targetTeacherId =
+        account.role === 'admin' && Number.isInteger(requestedId) && requestedId > 0
+          ? requestedId
+          : account.id;
+
+      const [slots, substitutions] = await Promise.all([
+        getTeacherWeeklySchedule(targetTeacherId),
+        listSessionSubstitutions({ teacherId: targetTeacherId }),
+      ]);
+      return c.json({ slots, substitutions });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب التوقيت الأسبوعي.' },
+        500
+      );
+    }
+  });
+
+  // Teacher Phone Clock Match: match phone date/time -> current period, class & room (including substitutions)
+  app.get('/api/teacher/active-slot', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (account.role !== 'teacher' && account.role !== 'admin') {
+        return c.json(
+          { error: 'مطابقة التوقيت مخصصة لتطبيق الأساتذة والإدارة.' },
+          403
+        );
+      }
+      const requestedId = Number(c.req.query('teacherId'));
+      const targetTeacherId =
+        account.role === 'admin' && Number.isInteger(requestedId) && requestedId > 0
+          ? requestedId
+          : account.id;
+
+      const dateParam = c.req.query('date') || undefined;
+      const timeParam = c.req.query('time') || undefined;
+      const result = await resolveTeacherActiveSlot(
+        targetTeacherId,
+        dateParam,
+        timeParam
+      );
+      return c.json(result);
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر مطابقة التوقيت الحالي.' },
+        500
+      );
+    }
+  });
+
+  // Class free slots & occupied slots for a given date (used for compensations)
+  app.get('/api/schedule/free-slots', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (
+        account.role !== 'admin' &&
+        account.role !== 'teacher' &&
+        account.role !== 'supervisor'
+      ) {
+        return c.json({ error: 'غير مصرح.' }, 403);
+      }
+      const dateParam =
+        c.req.query('date') || getAlgiersServerDateTime().date;
+      const rawClassId = c.req.query('classId');
+      const classId = rawClassId ? Number(rawClassId) : undefined;
+      const data = await getClassFreeSlotsForDate(dateParam, classId);
+      return c.json(data);
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب حصص الفراغ.' },
+        500
+      );
+    }
+  });
+
+  // List active/recorded session substitutions
+  app.get('/api/substitutions', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (account.role !== 'admin' && account.role !== 'teacher') {
+        return c.json({ error: 'غير مصرح.' }, 403);
+      }
+      const date = c.req.query('date') || undefined;
+      const rawClassId = c.req.query('classId');
+      const classId = rawClassId ? Number(rawClassId) : undefined;
+      const rawTeacherId = c.req.query('teacherId');
+      const teacherId =
+        account.role === 'admin'
+          ? rawTeacherId
+            ? Number(rawTeacherId)
+            : undefined
+          : account.id;
+
+      const substitutions = await listSessionSubstitutions({
+        teacherId,
+        date,
+        classId,
+      });
+      return c.json({ substitutions });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر جلب سجل تعويض الحصص.' },
+        500
+      );
+    }
+  });
+
+  // Create session substitution / compensation (absent teacher OR class free slot)
+  app.post('/api/substitutions', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (account.role !== 'admin' && account.role !== 'teacher') {
+        return c.json(
+          { error: 'تعويض الحصص متاح للأساتذة والإدارة فقط.' },
+          403
+        );
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const substituteTeacherId =
+        account.role === 'admin' && body?.substituteTeacherId
+          ? Number(body.substituteTeacherId)
+          : account.id;
+      const classId = Number(body?.classId);
+      const date = String(body?.date || '').trim();
+      const period = String(body?.period || '').trim();
+      const reasonType =
+        body?.reasonType === 'absent_teacher' ? 'absent_teacher' : 'free_slot';
+
+      if (
+        !Number.isInteger(substituteTeacherId) ||
+        substituteTeacherId <= 0 ||
+        !Number.isInteger(classId) ||
+        classId <= 0 ||
+        !date ||
+        !period
+      ) {
+        return c.json(
+          { error: 'يرجى تحديد الأستاذ والقسم والتاريخ والحصة الزمنية.' },
+          400
+        );
+      }
+
+      const created = await createSessionSubstitution(
+        {
+          substituteTeacherId,
+          classId,
+          date,
+          period,
+          room: body?.room !== undefined ? String(body.room) : '',
+          subject: body?.subject !== undefined ? String(body.subject) : '',
+          reasonType,
+          absentTeacherId: body?.absentTeacherId
+            ? Number(body.absentTeacherId)
+            : null,
+          absentTeacherName: body?.absentTeacherName
+            ? String(body.absentTeacherName)
+            : '',
+          originalDate: body?.originalDate ? String(body.originalDate) : '',
+          originalPeriod: body?.originalPeriod
+            ? String(body.originalPeriod)
+            : '',
+          notes: body?.notes ? String(body.notes) : '',
+        },
+        account
+      );
+      return c.json({ substitution: created }, 201);
+    } catch (error: any) {
+      const msg = error?.message || 'تعذر تسجيل تعويض الحصة.';
+      const status =
+        msg.includes('عطلة') ||
+        msg.includes('غير صالح') ||
+        msg.includes('غير موجود') ||
+        msg.includes('مسبقاً') ||
+        msg.includes('حصة فراغ') ||
+        msg.includes('الأستاذ الغائب')
+          ? 400
+          : 500;
+      return c.json({ error: msg }, status);
+    }
+  });
+
+  // Delete / cancel session substitution (Admin or owning Teacher)
+  app.delete('/api/substitutions/:id', requireAuth, async (c) => {
+    try {
+      const account = c.get('account');
+      if (account.role !== 'admin' && account.role !== 'teacher') {
+        return c.json({ error: 'غير مصرح.' }, 403);
+      }
+      const substitutionId = Number(c.req.param('id'));
+      if (!Number.isInteger(substitutionId) || substitutionId <= 0) {
+        return c.json({ error: 'معرّف التعويض غير صالح.' }, 400);
+      }
+      const outcome = await deleteSessionSubstitution(substitutionId, account);
+      if (outcome === 'not_found') {
+        return c.json({ error: 'التعويض غير موجود.' }, 404);
+      }
+      if (outcome === 'forbidden') {
+        return c.json({ error: 'غير مصرح بإلغاء هذا التعويض.' }, 403);
+      }
+      return c.json({ success: true });
+    } catch (error: any) {
+      return c.json(
+        { error: error.message || 'تعذر إلغاء تعويض الحصة.' },
+        500
+      );
     }
   });
 
