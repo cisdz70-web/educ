@@ -426,11 +426,11 @@ export default function App() {
     },
     classes: {
       title: 'الأقسام والتلاميذ',
-      subtitle: 'إدارة القوائم وإسناد الأقسام إلى حسابات الأساتذة',
+      subtitle: 'إدارة أقسام المتوسطة وقوائم التلاميذ',
     },
     teachers: {
       title: 'حسابات الأساتذة وتطبيقهم المستقل',
-      subtitle: 'إنشاء حسابات الأساتذة ومشاركة رابط تطبيق الهاتف المستقل',
+      subtitle: 'إنشاء حسابات الأساتذة وإسناد الأقسام ومشاركة رابط تطبيق الهاتف المستقل',
     },
     supervisors: {
       title: 'مشرف التربية وقسم المداومة',
@@ -588,6 +588,7 @@ export default function App() {
         {activeTab === 'teachers' && (
           <TeachersView
             teachers={teachers}
+            classes={classes}
             onRefreshTeachers={() => loadAllData(account)}
           />
         )}

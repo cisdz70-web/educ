@@ -97,6 +97,26 @@ const NEON_SCHEMA_STATEMENTS = [
     ON "attendance_records" ("session_id", "student_id");`,
 ];
 
+const TEACHER_ASSIGNMENTS_MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS "teacher_class_assignments" (
+    "id" serial PRIMARY KEY NOT NULL,
+    "teacher_account_id" integer NOT NULL,
+    "class_id" integer NOT NULL,
+    "created_at" timestamp DEFAULT now() NOT NULL,
+    CONSTRAINT "teacher_class_assignments_teacher_account_id_accounts_id_fk"
+      FOREIGN KEY ("teacher_account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade,
+    CONSTRAINT "teacher_class_assignments_class_id_classes_id_fk"
+      FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade
+  );`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "teacher_class_assignments_teacher_class_idx"
+    ON "teacher_class_assignments" ("teacher_account_id", "class_id");`,
+  `INSERT INTO "teacher_class_assignments" ("teacher_account_id", "class_id")
+    SELECT "teacher_account_id", "id"
+    FROM "classes"
+    WHERE "teacher_account_id" IS NOT NULL
+    ON CONFLICT ("teacher_account_id", "class_id") DO NOTHING;`,
+];
+
 const ATTENDANCE_SESSION_DUTY_MIGRATIONS = [
   `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "is_duty_cover" boolean DEFAULT false NOT NULL;`,
   `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "absent_teacher_name" text DEFAULT '' NOT NULL;`,
@@ -121,6 +141,7 @@ export async function ensureNeonSchemaReady(): Promise<void> {
       to_regclass('public.accounts') AS accounts_tbl,
       to_regclass('public.school_settings') AS settings_tbl,
       to_regclass('public.attendance_sessions') AS sessions_tbl,
+      to_regclass('public.teacher_class_assignments') AS assignments_tbl,
       (SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'attendance_sessions' AND column_name = 'is_duty_cover' LIMIT 1) AS duty_col;`
   );
   const row = check.rows[0];
@@ -128,6 +149,11 @@ export async function ensureNeonSchemaReady(): Promise<void> {
     if (!row?.duty_col) {
       for (const alterSql of ATTENDANCE_SESSION_DUTY_MIGRATIONS) {
         await queryRaw(alterSql);
+      }
+    }
+    if (!row?.assignments_tbl) {
+      for (const assignSql of TEACHER_ASSIGNMENTS_MIGRATIONS) {
+        await queryRaw(assignSql);
       }
     }
     schemaVerifiedInIsolate = true;
@@ -139,6 +165,9 @@ export async function ensureNeonSchemaReady(): Promise<void> {
   }
   for (const alterSql of ATTENDANCE_SESSION_DUTY_MIGRATIONS) {
     await queryRaw(alterSql);
+  }
+  for (const assignSql of TEACHER_ASSIGNMENTS_MIGRATIONS) {
+    await queryRaw(assignSql);
   }
   schemaVerifiedInIsolate = true;
 }

@@ -235,7 +235,8 @@ export function createApiApp() {
   app.post('/api/teachers', requireAuth, requireAdmin, async (c) => {
     try {
       const body = await c.req.json().catch(() => ({}));
-      const { username, fullName, subject, password } = body || {};
+      const { username, fullName, subject, password, assignedClassIds } =
+        body || {};
       if (!username || !fullName || !password) {
         return c.json(
           {
@@ -249,6 +250,9 @@ export function createApiApp() {
         fullName: String(fullName),
         subject: subject ? String(subject) : '',
         password: String(password),
+        assignedClassIds: Array.isArray(assignedClassIds)
+          ? assignedClassIds.map(Number)
+          : undefined,
       });
       if ('error' in result) {
         return c.json({ error: result.error }, 400);
@@ -439,16 +443,16 @@ export function createApiApp() {
       const body = await c.req.json().catch(() => ({}));
       const { name, gradeLevel, subject, room, teacherAccountId, teacherName } =
         body || {};
-      if (!name || !gradeLevel || !subject) {
+      if (!name || !gradeLevel) {
         return c.json(
-          { error: 'يرجى إدخال اسم القسم والمستوى والمادة.' },
+          { error: 'يرجى إدخال اسم القسم والمستوى الدراسي.' },
           400
         );
       }
       const created = await createClassRecord({
         name: String(name),
         gradeLevel: String(gradeLevel),
-        subject: String(subject),
+        subject: subject ? String(subject) : '',
         room: room ? String(room) : '',
         teacherAccountId:
           teacherAccountId !== undefined &&

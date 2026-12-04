@@ -1,6 +1,11 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { getDb, getRequestAdminPasscode } from './index.ts';
-import { accounts, attendanceSessions, classes } from './schema.ts';
+import {
+  accounts,
+  attendanceSessions,
+  classes,
+  teacherClassAssignments,
+} from './schema.ts';
 import {
   hashPassword,
   safeEqualString,
@@ -191,6 +196,63 @@ export async function getActiveAccountById(
   }
 }
 
+async function syncTeacherClassAssignments(
+  teacherId: number,
+  rawClassIds: unknown[]
+): Promise<number[]> {
+  const db = getDb();
+  const requestedIds = Array.from(
+    new Set(
+      rawClassIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+
+  let validClassIds: number[] = [];
+  if (requestedIds.length > 0) {
+    const existingClasses = await db
+      .select({ id: classes.id })
+      .from(classes)
+      .where(inArray(classes.id, requestedIds));
+    validClassIds = existingClasses.map((c) => c.id);
+  }
+
+  await db
+    .delete(teacherClassAssignments)
+    .where(eq(teacherClassAssignments.teacherAccountId, teacherId));
+
+  if (validClassIds.length > 0) {
+    await db
+      .insert(teacherClassAssignments)
+      .values(
+        validClassIds.map((classId) => ({
+          teacherAccountId: teacherId,
+          classId,
+        }))
+      )
+      .onConflictDoNothing();
+  }
+
+  // Keep legacy classes.teacher_account_id consistent when unassigning an old class
+  const legacyClasses = await db
+    .select({ id: classes.id })
+    .from(classes)
+    .where(eq(classes.teacherAccountId, teacherId));
+  const validSet = new Set(validClassIds);
+  const removedLegacyIds = legacyClasses
+    .map((c) => c.id)
+    .filter((id) => !validSet.has(id));
+  if (removedLegacyIds.length > 0) {
+    await db
+      .update(classes)
+      .set({ teacherAccountId: null, teacherName: '' })
+      .where(inArray(classes.id, removedLegacyIds));
+  }
+
+  return validClassIds;
+}
+
 export async function listTeacherAccounts() {
   try {
     const db = getDb();
@@ -208,20 +270,49 @@ export async function listTeacherAccounts() {
       .where(eq(accounts.role, 'teacher'))
       .orderBy(asc(accounts.fullName));
 
-    const classRows = await db
-      .select({
-        id: classes.id,
-        name: classes.name,
-        teacherAccountId: classes.teacherAccountId,
-      })
-      .from(classes);
+    const [classRows, assignmentRows] = await Promise.all([
+      db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          teacherAccountId: classes.teacherAccountId,
+        })
+        .from(classes)
+        .orderBy(asc(classes.name)),
+      db
+        .select({
+          teacherAccountId: teacherClassAssignments.teacherAccountId,
+          classId: teacherClassAssignments.classId,
+        })
+        .from(teacherClassAssignments),
+    ]);
+
+    const classById = new Map(classRows.map((c) => [c.id, c]));
+    const teacherToClassIds = new Map<number, Set<number>>();
+
+    for (const row of assignmentRows) {
+      if (!classById.has(row.classId)) continue;
+      const set = teacherToClassIds.get(row.teacherAccountId) || new Set();
+      set.add(row.classId);
+      teacherToClassIds.set(row.teacherAccountId, set);
+    }
+
+    for (const c of classRows) {
+      if (c.teacherAccountId) {
+        const set = teacherToClassIds.get(c.teacherAccountId) || new Set();
+        set.add(c.id);
+        teacherToClassIds.set(c.teacherAccountId, set);
+      }
+    }
 
     return teacherRows.map((t) => {
-      const assignedClasses = classRows.filter(
-        (c) => c.teacherAccountId === t.id
-      );
+      const assignedIds = Array.from(teacherToClassIds.get(t.id) || []);
+      const assignedClasses = assignedIds
+        .map((id) => classById.get(id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
       return {
         ...t,
+        assignedClassIds: assignedClasses.map((c) => c.id),
         assignedClassesCount: assignedClasses.length,
         assignedClassNames: assignedClasses.map((c) => c.name),
       };
@@ -237,6 +328,7 @@ export async function createTeacherAccount(input: {
   fullName: string;
   subject?: string;
   password: string;
+  assignedClassIds?: number[];
 }) {
   try {
     const db = getDb();
@@ -277,7 +369,16 @@ export async function createTeacherAccount(input: {
       })
       .returning();
 
-    return { account: toPublicAccount(created) };
+    const assignedClassIds = Array.isArray(input.assignedClassIds)
+      ? await syncTeacherClassAssignments(created.id, input.assignedClassIds)
+      : [];
+
+    return {
+      account: {
+        ...toPublicAccount(created),
+        assignedClassIds,
+      },
+    };
   } catch (error) {
     console.error('Database query failed in createTeacherAccount:', error);
     throw new Error('تعذر إنشاء حساب الأستاذ.', { cause: error });
@@ -291,6 +392,7 @@ export async function updateTeacherAccount(
     subject?: string;
     password?: string;
     isActive?: boolean;
+    assignedClassIds?: number[];
   }
 ) {
   try {
@@ -319,13 +421,21 @@ export async function updateTeacherAccount(
       updates.passwordHash = await hashPassword(input.password.trim());
     }
 
-    const [updated] = await db
-      .update(accounts)
-      .set(updates)
-      .where(eq(accounts.id, teacherId))
-      .returning();
+    let updated = existingRows[0];
+    if (Object.keys(updates).length > 0) {
+      const [row] = await db
+        .update(accounts)
+        .set(updates)
+        .where(eq(accounts.id, teacherId))
+        .returning();
+      updated = row;
+    }
 
-    // Sync teacherName on assigned classes if fullName changed
+    if (Array.isArray(input.assignedClassIds)) {
+      await syncTeacherClassAssignments(teacherId, input.assignedClassIds);
+    }
+
+    // Sync teacherName on legacy assigned classes if fullName changed
     if (updates.fullName) {
       await db
         .update(classes)

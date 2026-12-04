@@ -4,17 +4,12 @@ import {
   Plus,
   Smartphone,
   Trash2,
-  UserCheck,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import type { ClassItem, StudentItem, TeacherAccountItem } from '../types.ts';
-import {
-  apiRequest,
-  MIDDLE_SCHOOL_GRADES,
-  MIDDLE_SCHOOL_SUBJECTS,
-} from '../lib/api.ts';
+import { apiRequest, MIDDLE_SCHOOL_GRADES } from '../lib/api.ts';
 
 interface ClassesViewProps {
   classes: ClassItem[];
@@ -44,9 +39,7 @@ export function ClassesView({
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
   const [clsName, setClsName] = useState('');
   const [clsGrade, setClsGrade] = useState('');
-  const [clsSubject, setClsSubject] = useState('');
   const [clsRoom, setClsRoom] = useState('');
-  const [clsTeacherAccountId, setClsTeacherAccountId] = useState<string>('');
   const [savingClass, setSavingClass] = useState(false);
 
   // Add student modal
@@ -106,9 +99,7 @@ export function ClassesView({
     setEditingClass(null);
     setClsName('');
     setClsGrade(MIDDLE_SCHOOL_GRADES[0]);
-    setClsSubject(MIDDLE_SCHOOL_SUBJECTS[0]);
     setClsRoom('');
-    setClsTeacherAccountId(teachers[0]?.id ? String(teachers[0].id) : '');
     setShowClassModal(true);
   };
 
@@ -116,11 +107,7 @@ export function ClassesView({
     setEditingClass(cls);
     setClsName(cls.name);
     setClsGrade(cls.gradeLevel);
-    setClsSubject(cls.subject);
     setClsRoom(cls.room);
-    setClsTeacherAccountId(
-      cls.teacherAccountId ? String(cls.teacherAccountId) : ''
-    );
     setShowClassModal(true);
   };
 
@@ -129,18 +116,13 @@ export function ClassesView({
     setSavingClass(true);
     setError(null);
     try {
-      const teacherAccountId = clsTeacherAccountId
-        ? Number(clsTeacherAccountId)
-        : null;
       if (editingClass) {
         await apiRequest(`/api/classes/${editingClass.id}`, {
           method: 'PATCH',
           body: JSON.stringify({
             name: clsName,
             gradeLevel: clsGrade,
-            subject: clsSubject,
             room: clsRoom,
-            teacherAccountId,
           }),
         });
       } else {
@@ -149,9 +131,7 @@ export function ClassesView({
           body: JSON.stringify({
             name: clsName,
             gradeLevel: clsGrade,
-            subject: clsSubject,
             room: clsRoom,
-            teacherAccountId,
           }),
         });
         setSelectedClassId(res.classItem.id);
@@ -230,7 +210,7 @@ export function ClassesView({
 
   return (
     <div className="space-y-5">
-      {/* Teacher Account Assignment Banner */}
+      {/* Classes Management Banner */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
@@ -238,11 +218,11 @@ export function ClassesView({
           </div>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              إسناد الأقسام إلى حسابات الأساتذة
+              إدارة الأقسام الدراسية وقوائم التلاميذ
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              اختر حساب الأستاذ لكل قسم لكي يظهر له تلقائياً في تطبيق الأساتذة
-              المرتبط بمجرد تسجيل دخوله.
+              أنشئ أقسام المتوسطة وأضف قوائم التلاميذ هنا، ويتم إسناد الأقسام
+              لكل أستاذ من تبويب الأساتذة.
             </p>
           </div>
         </div>
@@ -252,7 +232,7 @@ export function ClassesView({
             onClick={onNavigateTeachers}
             className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           >
-            إدارة حسابات الأساتذة ({teachers.length})
+            إسناد الأقسام للأساتذة ({teachers.length})
           </button>
           <button
             type="button"
@@ -339,22 +319,17 @@ export function ClassesView({
                           {cls.name}
                         </div>
                         <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-1.5">
-                          <span>{cls.subject}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{cls.room || cls.gradeLevel}</span>
+                          <span>{cls.gradeLevel}</span>
+                          {cls.room && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{cls.room}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <span className="text-xs font-medium text-slate-600 tabular-nums shrink-0">
                         {cls.studentCount} تلميذ
-                      </span>
-                    </div>
-
-                    <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
-                      <UserCheck className="w-3 h-3 shrink-0 text-teal-700" />
-                      <span className="truncate">
-                        {cls.teacherAccountId
-                          ? `مسند إلى: ${cls.teacherName}`
-                          : 'غير مسند لحساب أستاذ بعد'}
                       </span>
                     </div>
                   </div>
@@ -379,12 +354,10 @@ export function ClassesView({
                   </h3>
                   <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
                     <span>{selectedClass.gradeLevel}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{selectedClass.subject}</span>
-                    {selectedClass.teacherName && (
+                    {selectedClass.room && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>الأستاذ: {selectedClass.teacherName}</span>
+                        <span>{selectedClass.room}</span>
                       </>
                     )}
                   </div>
@@ -403,7 +376,7 @@ export function ClassesView({
                     type="button"
                     onClick={() => openEditClassModal(selectedClass)}
                     className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
-                    title="تعديل القسم وإسناد الأستاذ"
+                    title="تعديل بيانات القسم"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -515,7 +488,7 @@ export function ClassesView({
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-display text-base font-bold text-slate-900">
-                {editingClass ? 'تعديل القسم وإسناد الأستاذ' : 'إضافة قسم دراسي جديد'}
+                {editingClass ? 'تعديل بيانات القسم' : 'إضافة قسم دراسي جديد'}
               </h3>
               <button
                 type="button"
@@ -541,50 +514,27 @@ export function ClassesView({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    المستوى الدراسي
-                  </label>
-                  <select
-                    required
-                    value={clsGrade}
-                    onChange={(e) => setClsGrade(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                  >
-                    {MIDDLE_SCHOOL_GRADES.map((grade) => (
-                      <option key={grade} value={grade}>
-                        {grade}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    المادة
-                  </label>
-                  <select
-                    required
-                    value={clsSubject}
-                    onChange={(e) => setClsSubject(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                  >
-                    {clsSubject &&
-                      !MIDDLE_SCHOOL_SUBJECTS.includes(clsSubject) && (
-                        <option value={clsSubject}>{clsSubject}</option>
-                      )}
-                    {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
-                      <option key={subj} value={subj}>
-                        {subj}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  المستوى الدراسي
+                </label>
+                <select
+                  required
+                  value={clsGrade}
+                  onChange={(e) => setClsGrade(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                >
+                  {MIDDLE_SCHOOL_GRADES.map((grade) => (
+                    <option key={grade} value={grade}>
+                      {grade}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  القاعة
+                  القاعة (اختياري)
                 </label>
                 <input
                   type="text"
@@ -593,39 +543,6 @@ export function ClassesView({
                   placeholder="القاعة 104"
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-medium text-slate-700">
-                    إسناد إلى حساب الأستاذ
-                  </label>
-                  {teachers.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowClassModal(false);
-                        onNavigateTeachers();
-                      }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
-                    >
-                      + إنشاء حساب أستاذ أولاً
-                    </button>
-                  )}
-                </div>
-                <select
-                  value={clsTeacherAccountId}
-                  onChange={(e) => setClsTeacherAccountId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                >
-                  <option value="">بدون إسناد حالياً</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={String(t.id)}>
-                      {t.fullName} ({t.username}
-                      {t.subject ? ` · ${t.subject}` : ''})
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">

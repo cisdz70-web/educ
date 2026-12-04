@@ -11,6 +11,7 @@ export interface AccountProfile {
 
 export interface TeacherAccountItem extends AccountProfile {
   createdAt: string;
+  assignedClassIds: number[];
   assignedClassesCount: number;
   assignedClassNames: string[];
 }

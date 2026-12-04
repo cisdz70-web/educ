@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { getDb } from './index.ts';
 import {
   accounts,
@@ -7,6 +7,7 @@ import {
   classes,
   schoolSettings,
   students,
+  teacherClassAssignments,
 } from './schema.ts';
 import type { PublicAccount } from './accounts.ts';
 
@@ -24,13 +25,34 @@ export async function getAuthorizedClasses(account: PublicAccount) {
     const db = getDb();
     const canViewAllClasses =
       account.role === 'admin' || account.role === 'supervisor';
-    const classRows = canViewAllClasses
-      ? await db.select().from(classes).orderBy(desc(classes.createdAt))
-      : await db
-          .select()
-          .from(classes)
-          .where(eq(classes.teacherAccountId, account.id))
-          .orderBy(desc(classes.createdAt));
+
+    let classRows: Array<typeof classes.$inferSelect> = [];
+    if (canViewAllClasses) {
+      classRows = await db.select().from(classes).orderBy(desc(classes.createdAt));
+    } else {
+      const assignmentRows = await db
+        .select({ classId: teacherClassAssignments.classId })
+        .from(teacherClassAssignments)
+        .where(eq(teacherClassAssignments.teacherAccountId, account.id));
+      const assignedIds = assignmentRows.map((a) => a.classId);
+      classRows =
+        assignedIds.length > 0
+          ? await db
+              .select()
+              .from(classes)
+              .where(
+                or(
+                  eq(classes.teacherAccountId, account.id),
+                  inArray(classes.id, assignedIds)
+                )
+              )
+              .orderBy(desc(classes.createdAt))
+          : await db
+              .select()
+              .from(classes)
+              .where(eq(classes.teacherAccountId, account.id))
+              .orderBy(desc(classes.createdAt));
+    }
 
     if (classRows.length === 0) {
       return [];
@@ -106,6 +128,22 @@ export async function verifyClassAccess(
     if (classItem.teacherAccountId === account.id) {
       return classItem;
     }
+
+    const assignmentRows = await db
+      .select({ id: teacherClassAssignments.id })
+      .from(teacherClassAssignments)
+      .where(
+        and(
+          eq(teacherClassAssignments.teacherAccountId, account.id),
+          eq(teacherClassAssignments.classId, classId)
+        )
+      )
+      .limit(1);
+
+    if (assignmentRows.length > 0) {
+      return classItem;
+    }
+
     return null;
   } catch (error) {
     console.error('Database query failed in verifyClassAccess:', error);
@@ -116,7 +154,7 @@ export async function verifyClassAccess(
 export async function createClassRecord(input: {
   name: string;
   gradeLevel: string;
-  subject: string;
+  subject?: string;
   room?: string;
   teacherAccountId?: number | null;
   teacherName?: string;
@@ -143,7 +181,7 @@ export async function createClassRecord(input: {
       .values({
         name: input.name.trim(),
         gradeLevel: input.gradeLevel.trim(),
-        subject: input.subject.trim(),
+        subject: (input.subject || '').trim(),
         room: (input.room || '').trim(),
         teacherAccountId: resolvedTeacherId,
         teacherName: resolvedTeacherName,
@@ -467,6 +505,12 @@ export async function submitAttendanceSession(
     const actorKey = `account:${account.id}`;
     const actorName = account.fullName || account.username;
     const recordedByDisplay = isDuty ? `${actorName} (مداومة)` : actorName;
+    const resolvedSubject = (
+      input.subject ||
+      classItem.subject ||
+      (account.role === 'teacher' ? account.subject : '') ||
+      ''
+    ).trim();
 
     const [session] = await db
       .insert(attendanceSessions)
@@ -474,7 +518,7 @@ export async function submitAttendanceSession(
         classId: input.classId,
         date: input.date,
         period: input.period,
-        subject: (input.subject || classItem.subject).trim(),
+        subject: resolvedSubject,
         teacherUid: actorKey,
         teacherName: actorName,
         isDutyCover: isDuty,
@@ -491,7 +535,7 @@ export async function submitAttendanceSession(
           attendanceSessions.period,
         ],
         set: {
-          subject: (input.subject || classItem.subject).trim(),
+          subject: resolvedSubject,
           teacherUid: actorKey,
           teacherName: actorName,
           isDutyCover: isDuty,
@@ -608,7 +652,8 @@ export async function getAttendanceLogs(
         guardianPhone: students.guardianPhone,
         className: classes.name,
         gradeLevel: classes.gradeLevel,
-        subject: classes.subject,
+        classSubject: classes.subject,
+        sessionSubject: attendanceSessions.subject,
         isDutyCover: attendanceSessions.isDutyCover,
         absentTeacherName: attendanceSessions.absentTeacherName,
         supervisorName: attendanceSessions.supervisorName,
@@ -623,10 +668,15 @@ export async function getAttendanceLogs(
       .where(and(...conditions))
       .orderBy(desc(attendanceRecords.date), desc(attendanceRecords.updatedAt));
 
-    const searchTerm = (filters.search || '').trim().toLowerCase();
-    if (!searchTerm) return rows;
+    const mappedRows = rows.map(({ classSubject, sessionSubject, ...rest }) => ({
+      ...rest,
+      subject: sessionSubject || classSubject || '',
+    }));
 
-    return rows.filter(
+    const searchTerm = (filters.search || '').trim().toLowerCase();
+    if (!searchTerm) return mappedRows;
+
+    return mappedRows.filter(
       (r) =>
         r.studentName.toLowerCase().includes(searchTerm) ||
         r.studentCode.toLowerCase().includes(searchTerm) ||

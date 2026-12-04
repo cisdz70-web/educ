@@ -41,7 +41,7 @@ export const classes = pgTable('classes', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   gradeLevel: text('grade_level').notNull(),
-  subject: text('subject').notNull(),
+  subject: text('subject').notNull().default(''),
   room: text('room').notNull().default(''),
   teacherName: text('teacher_name').notNull().default(''),
   teacherEmail: text('teacher_email').notNull().default(''),
@@ -52,6 +52,26 @@ export const classes = pgTable('classes', {
   createdByUid: text('created_by_uid').notNull().default('school'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+export const teacherClassAssignments = pgTable(
+  'teacher_class_assignments',
+  {
+    id: serial('id').primaryKey(),
+    teacherAccountId: integer('teacher_account_id')
+      .references(() => accounts.id, { onDelete: 'cascade' })
+      .notNull(),
+    classId: integer('class_id')
+      .references(() => classes.id, { onDelete: 'cascade' })
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('teacher_class_assignments_teacher_class_idx').on(
+      table.teacherAccountId,
+      table.classId
+    ),
+  ]
+);
 
 export const students = pgTable('students', {
   id: serial('id').primaryKey(),
@@ -127,6 +147,7 @@ export const attendanceRecords = pgTable(
 
 export const accountsRelations = relations(accounts, ({ many }) => ({
   classes: many(classes),
+  classAssignments: many(teacherClassAssignments),
 }));
 
 export const classesRelations = relations(classes, ({ one, many }) => ({
@@ -134,9 +155,24 @@ export const classesRelations = relations(classes, ({ one, many }) => ({
     fields: [classes.teacherAccountId],
     references: [accounts.id],
   }),
+  teacherAssignments: many(teacherClassAssignments),
   students: many(students),
   sessions: many(attendanceSessions),
 }));
+
+export const teacherClassAssignmentsRelations = relations(
+  teacherClassAssignments,
+  ({ one }) => ({
+    teacher: one(accounts, {
+      fields: [teacherClassAssignments.teacherAccountId],
+      references: [accounts.id],
+    }),
+    classItem: one(classes, {
+      fields: [teacherClassAssignments.classId],
+      references: [classes.id],
+    }),
+  })
+);
 
 export const studentsRelations = relations(students, ({ one, many }) => ({
   classItem: one(classes, {

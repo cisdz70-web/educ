@@ -12,16 +12,18 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import type { TeacherAccountItem } from '../types.ts';
+import type { ClassItem, TeacherAccountItem } from '../types.ts';
 import { apiRequest, getApiBaseUrl, MIDDLE_SCHOOL_SUBJECTS } from '../lib/api.ts';
 
 interface TeachersViewProps {
   teachers: TeacherAccountItem[];
+  classes: ClassItem[];
   onRefreshTeachers: () => Promise<void>;
 }
 
 export function TeachersView({
   teachers,
+  classes,
   onRefreshTeachers,
 }: TeachersViewProps) {
   const [showModal, setShowModal] = useState(false);
@@ -31,6 +33,7 @@ export function TeachersView({
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [subject, setSubject] = useState('');
+  const [assignedClassIds, setAssignedClassIds] = useState<number[]>([]);
   const [password, setPassword] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,6 +47,7 @@ export function TeachersView({
     setFullName('');
     setUsername('');
     setSubject('');
+    setAssignedClassIds([]);
     setPassword('');
     setIsActive(true);
     setError(null);
@@ -55,10 +59,19 @@ export function TeachersView({
     setFullName(t.fullName);
     setUsername(t.username);
     setSubject(t.subject);
+    setAssignedClassIds(t.assignedClassIds || []);
     setPassword('');
     setIsActive(t.isActive);
     setError(null);
     setShowModal(true);
+  };
+
+  const toggleAssignedClass = (classId: number) => {
+    setAssignedClassIds((prev) =>
+      prev.includes(classId)
+        ? prev.filter((id) => id !== classId)
+        : [...prev, classId]
+    );
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -73,6 +86,7 @@ export function TeachersView({
             fullName,
             subject,
             isActive,
+            assignedClassIds,
             ...(password.trim() ? { password: password.trim() } : {}),
           }),
         });
@@ -84,6 +98,7 @@ export function TeachersView({
             username,
             subject,
             password,
+            assignedClassIds,
           }),
         });
       }
@@ -146,11 +161,11 @@ export function TeachersView({
           </div>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              حسابات الأساتذة وربط التطبيق المستقل
+              حسابات الأساتذة وإسناد الأقسام
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              أنشئ حساباً لكل أستاذ هنا، ثم اربط مشروع تطبيق الأساتذة المستقل
-              في AI Studio بواجهة الـ API الخاصة بهذه المنصة.
+              أنشئ حساباً لكل أستاذ وأسند له أقسامه من هنا لتظهر له تلقائياً في
+              تطبيق الأساتذة المستقل المرتبط بهذه المنصة.
             </p>
           </div>
         </div>
@@ -359,6 +374,70 @@ export function TeachersView({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    إسناد الأقسام للأستاذ ({assignedClassIds.length} محدد)
+                  </label>
+                  {classes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAssignedClassIds(
+                          assignedClassIds.length === classes.length
+                            ? []
+                            : classes.map((c) => c.id)
+                        )
+                      }
+                      className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+                    >
+                      {assignedClassIds.length === classes.length
+                        ? 'إلغاء تحديد الكل'
+                        : 'تحديد جميع الأقسام'}
+                    </button>
+                  )}
+                </div>
+
+                {classes.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
+                    لا توجد أقسام مسجلة بعد. أضف الأقسام من تبويب «الأقسام والتلاميذ»
+                    ثم أسندها للأستاذ هنا.
+                  </p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 p-1">
+                    {classes.map((cls) => {
+                      const checked = assignedClassIds.includes(cls.id);
+                      return (
+                        <label
+                          key={cls.id}
+                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-teal-50/80 border-teal-700 text-teal-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAssignedClass(cls.id)}
+                            className="mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-700"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              {cls.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {cls.gradeLevel}
+                              {cls.room ? ` · ${cls.room}` : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
