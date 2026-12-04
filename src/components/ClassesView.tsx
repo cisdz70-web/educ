@@ -12,7 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import type { ClassItem, StudentItem, TeacherAccountItem } from '../types.ts';
-import { apiRequest, MIDDLE_SCHOOL_GRADES } from '../lib/api.ts';
+import {
+  ABSENCE_ESCALATION_META,
+  apiRequest,
+  MIDDLE_SCHOOL_GRADES,
+} from '../lib/api.ts';
 import {
   downloadStudentTemplateExcel,
   exportStudentsToCsv,
@@ -507,6 +511,7 @@ export function ClassesView({
                       <th className="py-2.5 px-4">غيابات</th>
                       <th className="py-2.5 px-4">تأخرات</th>
                       <th className="py-2.5 px-4">مبرر</th>
+                      <th className="py-2.5 px-4">ملاحظات التنبيه</th>
                       <th className="py-2.5 px-4 text-left">حذف</th>
                     </tr>
                   </thead>
@@ -514,7 +519,7 @@ export function ClassesView({
                     {loadingStudents ? (
                       [1, 2, 3, 4].map((i) => (
                         <tr key={i}>
-                          <td colSpan={7} className="py-3 px-4">
+                          <td colSpan={8} className="py-3 px-4">
                             <div className="h-5 bg-slate-100 rounded animate-pulse" />
                           </td>
                         </tr>
@@ -522,7 +527,7 @@ export function ClassesView({
                     ) : students.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={8}
                           className="py-10 text-center text-sm text-slate-500"
                         >
                           <div className="flex flex-col items-center gap-2">
@@ -539,7 +544,20 @@ export function ClassesView({
                         </td>
                       </tr>
                     ) : (
-                      students.map((st) => (
+                      students.map((st) => {
+                        const stage = st.escalationStage || 'normal';
+                        const absentDays = st.stats.absentDaysCount ?? 0;
+                        const stageClass =
+                          stage === 'strike_off'
+                            ? 'text-rose-800 font-bold'
+                            : stage === 'formal_warning'
+                            ? 'text-rose-700 font-semibold'
+                            : stage === 'notice_2'
+                            ? 'text-orange-800 font-semibold'
+                            : stage === 'notice_1'
+                            ? 'text-amber-700 font-semibold'
+                            : 'text-slate-500';
+                        return (
                         <tr key={st.id} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4 text-xs text-slate-500 font-mono-num">
                             {st.studentCode}
@@ -567,6 +585,15 @@ export function ClassesView({
                           <td className="py-3 px-4 text-sky-700 tabular-nums">
                             {st.stats.excused}
                           </td>
+                          <td className="py-3 px-4 text-xs tabular-nums">
+                            {stage === 'normal' ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              <span className={stageClass}>
+                                {ABSENCE_ESCALATION_META[stage].shortLabel} ({absentDays} ي)
+                              </span>
+                            )}
+                          </td>
                           <td className="py-3 px-4 text-left">
                             <button
                               type="button"
@@ -578,7 +605,8 @@ export function ClassesView({
                             </button>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

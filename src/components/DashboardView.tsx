@@ -1,29 +1,48 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
+  Bell,
   CalendarCheck,
+  CheckCircle2,
   Clock,
   FileCheck2,
-  Minus,
   Phone,
   Plus,
+  Printer,
+  Search,
   ShieldAlert,
   Smartphone,
+  Trash2,
   UserCheck,
   UserX,
   X,
   XCircle,
 } from 'lucide-react';
-import type { AnalyticsSummary, AttendanceStatus } from '../types.ts';
+import type {
+  AbsenceEscalationStage,
+  AnalyticsSummary,
+  AttendanceStatus,
+  IssuedAbsenceNoticeStage,
+  StudentAbsenceAlertItem,
+} from '../types.ts';
 import {
+  ABSENCE_ESCALATION_META,
   apiRequest,
   formatArabicDate,
   formatShortDay,
+  ISSUED_NOTICE_STAGES,
   STATUS_LABELS,
 } from '../lib/api.ts';
 
 type PendingJustificationRow = AnalyticsSummary['pendingJustifications'][number];
+type AlertStageFilter =
+  | 'active'
+  | 'notice_1'
+  | 'notice_2'
+  | 'formal_warning'
+  | 'strike_off'
+  | 'monitoring';
 
 const DASHBOARD_JUSTIFICATION_PRESETS = [
   'شهادة طبية',
@@ -37,13 +56,53 @@ interface DashboardViewProps {
   loading: boolean;
   error: string | null;
   seeding: boolean;
-  updatingThreshold: boolean;
+  updatingThreshold?: boolean;
   onSeedSample: () => void;
-  onUpdateThreshold: (nextThreshold: number) => void;
+  onUpdateThreshold?: (nextThreshold: number) => void;
   onNavigateClasses: () => void;
   onOpenLogsForSession: (classId: number, date: string) => void;
   onOpenStudentLogs: (search: string) => void;
   onDataUpdated: () => Promise<void>;
+}
+
+function renderEscalationBadge(stage: AbsenceEscalationStage) {
+  switch (stage) {
+    case 'strike_off':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 whitespace-nowrap">
+          <AlertOctagon className="w-4 h-4 shrink-0" />
+          <span>الشطب (32+ يوماً)</span>
+        </span>
+      );
+    case 'formal_warning':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 whitespace-nowrap">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>إعذار (25+ يوماً)</span>
+        </span>
+      );
+    case 'notice_2':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>إشعار 2 (10+ أيام)</span>
+        </span>
+      );
+    case 'notice_1':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 whitespace-nowrap">
+          <Bell className="w-3.5 h-3.5 shrink-0" />
+          <span>إشعار 1 (3+ أيام)</span>
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 whitespace-nowrap">
+          <Clock className="w-3.5 h-3.5 shrink-0" />
+          <span>قيد المراقبة (1–2 يوم)</span>
+        </span>
+      );
+  }
 }
 
 export function DashboardView({
@@ -51,16 +110,17 @@ export function DashboardView({
   loading,
   error,
   seeding,
-  updatingThreshold,
   onSeedSample,
-  onUpdateThreshold,
   onNavigateClasses,
   onOpenLogsForSession,
   onOpenStudentLogs,
   onDataUpdated,
 }: DashboardViewProps) {
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
-  const [alertFilter, setAlertFilter] = useState<'exceeded' | 'all'>('exceeded');
+  const [stageFilter, setStageFilter] = useState<AlertStageFilter>('active');
+  const [alertSearch, setAlertSearch] = useState('');
+
+  // Justification Modal State
   const [justifyingItem, setJustifyingItem] =
     useState<PendingJustificationRow | null>(null);
   const [justifyStatus, setJustifyStatus] =
@@ -68,6 +128,60 @@ export function DashboardView({
   const [justifyText, setJustifyText] = useState('');
   const [savingJustification, setSavingJustification] = useState(false);
   const [justifyError, setJustifyError] = useState<string | null>(null);
+
+  // Notice Documentation & Print Modal State
+  const [noticeModalStudentId, setNoticeModalStudentId] = useState<
+    number | null
+  >(null);
+  const [noticeStage, setNoticeStage] =
+    useState<IssuedAbsenceNoticeStage>('notice_1');
+  const [noticeNotes, setNoticeNotes] = useState('');
+  const [savingNotice, setSavingNotice] = useState(false);
+  const [noticeError, setNoticeError] = useState<string | null>(null);
+  const [noticeFeedback, setNoticeFeedback] = useState<string | null>(null);
+
+  // Official Notice Letterhead Fields (persisted locally for convenience)
+  const [docWilaya, setDocWilaya] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? localStorage.getItem('hader_doc_wilaya') || ''
+      : ''
+  );
+  const [docSchoolName, setDocSchoolName] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? localStorage.getItem('hader_doc_school') || ''
+      : ''
+  );
+  const [docCity, setDocCity] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? localStorage.getItem('hader_doc_city') || ''
+      : ''
+  );
+  const [docRefNumber, setDocRefNumber] = useState('');
+  const [docBirthDate, setDocBirthDate] = useState('');
+  const [docGuardianAddress, setDocGuardianAddress] = useState('');
+
+  const absenceAlerts = analytics?.absenceAlerts ?? [];
+
+  const activeNoticeStudent: StudentAbsenceAlertItem | null = useMemo(() => {
+    if (!noticeModalStudentId) return null;
+    return (
+      absenceAlerts.find((a) => a.studentId === noticeModalStudentId) || null
+    );
+  }, [absenceAlerts, noticeModalStudentId]);
+
+  const barcodeBars = useMemo(() => {
+    const code = activeNoticeStudent?.studentCode || '000000';
+    const bars: Array<{ x: number; w: number }> = [];
+    let x = 2;
+    for (let i = 0; i < 28; i++) {
+      const ch = code.charCodeAt(i % code.length);
+      const barWidth = ((ch + i * 7) % 3) + 1;
+      const gapWidth = ((ch * 3 + i) % 2) + 1.5;
+      bars.push({ x, w: barWidth });
+      x += barWidth + gapWidth;
+    }
+    return { bars, width: Math.ceil(x + 2) };
+  }, [activeNoticeStudent?.studentCode]);
 
   const openJustificationModal = (item: PendingJustificationRow) => {
     setJustifyingItem(item);
@@ -95,6 +209,81 @@ export function DashboardView({
       setJustifyError(err.message || 'تعذر حفظ التبرير.');
     } finally {
       setSavingJustification(false);
+    }
+  };
+
+  const openNoticeModal = (studentAlert: StudentAbsenceAlertItem) => {
+    const defaultStage: IssuedAbsenceNoticeStage =
+      studentAlert.escalationStage !== 'normal' &&
+      studentAlert.escalationStage !== 'monitoring'
+        ? studentAlert.escalationStage
+        : 'notice_1';
+    setNoticeModalStudentId(studentAlert.studentId);
+    setNoticeStage(defaultStage);
+    const existing = studentAlert.issuedNotices.find(
+      (n) => n.stage === defaultStage
+    );
+    setNoticeNotes(existing?.notes || '');
+    setDocRefNumber('');
+    setDocBirthDate('');
+    setDocGuardianAddress(studentAlert.guardianPhone || '');
+    setNoticeError(null);
+    setNoticeFeedback(null);
+  };
+
+  const handleSelectNoticeStage = (stage: IssuedAbsenceNoticeStage) => {
+    setNoticeStage(stage);
+    setNoticeError(null);
+    setNoticeFeedback(null);
+    if (activeNoticeStudent) {
+      const existing = activeNoticeStudent.issuedNotices.find(
+        (n) => n.stage === stage
+      );
+      setNoticeNotes(existing?.notes || '');
+    }
+  };
+
+  const handleIssueNotice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeNoticeStudent) return;
+    setSavingNotice(true);
+    setNoticeError(null);
+    setNoticeFeedback(null);
+    try {
+      await apiRequest('/api/absence-notices', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: activeNoticeStudent.studentId,
+          stage: noticeStage,
+          absentDaysAtIssue: activeNoticeStudent.absentDaysCount,
+          notes: noticeNotes,
+        }),
+      });
+      setNoticeFeedback(
+        `تم توثيق «${ABSENCE_ESCALATION_META[noticeStage].shortLabel}» للتلميذ ${activeNoticeStudent.studentName} بنجاح.`
+      );
+      await onDataUpdated();
+    } catch (err: any) {
+      setNoticeError(err.message || 'تعذر توثيق الإشعار.');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
+  const handleDeleteNotice = async (noticeId: number) => {
+    setSavingNotice(true);
+    setNoticeError(null);
+    setNoticeFeedback(null);
+    try {
+      await apiRequest(`/api/absence-notices/${noticeId}`, {
+        method: 'DELETE',
+      });
+      setNoticeFeedback('تم إلغاء توثيق المرحلة المحددة.');
+      await onDataUpdated();
+    } catch (err: any) {
+      setNoticeError(err.message || 'تعذر إلغاء توثيق المرحلة.');
+    } finally {
+      setSavingNotice(false);
     }
   };
 
@@ -166,57 +355,96 @@ export function DashboardView({
   const {
     today,
     trend7Days,
-    chronicAbsentees,
     recentSessions,
     classBreakdown,
     pendingJustifications = [],
-    alertThreshold,
-    exceededAlertsCount,
-    approachingAlertsCount,
+    escalationSummary = {
+      notice1Count: 0,
+      notice2Count: 0,
+      formalWarningCount: 0,
+      strikeOffCount: 0,
+      monitoringCount: 0,
+      activeAlertsCount: 0,
+      pendingActionCount: 0,
+    },
   } = analytics;
 
-  const displayedAlerts =
-    alertFilter === 'exceeded'
-      ? chronicAbsentees.filter(
-          (st) => st.alertLevel === 'exceeded' || st.alertLevel === 'critical'
-        )
-      : chronicAbsentees;
+  const displayedAlerts = absenceAlerts.filter((st) => {
+    if (stageFilter === 'active') {
+      if (st.escalationStage === 'monitoring' || st.escalationStage === 'normal') {
+        return false;
+      }
+    } else if (st.escalationStage !== stageFilter) {
+      return false;
+    }
+
+    const q = alertSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      st.studentName.toLowerCase().includes(q) ||
+      st.studentCode.toLowerCase().includes(q) ||
+      st.className.toLowerCase().includes(q)
+    );
+  });
 
   const scrollToAlerts = () => {
-    const el = document.getElementById('threshold-alerts-section');
+    const el = document.getElementById('absence-escalation-section');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
+  const noticeModalMeta = ABSENCE_ESCALATION_META[noticeStage];
+  const existingNoticeForSelectedStage = activeNoticeStudent?.issuedNotices.find(
+    (n) => n.stage === noticeStage
+  );
+
   return (
     <div className="space-y-6">
-      {/* Threshold Alert Banner when students exceed unexplained absence limit */}
-      {exceededAlertsCount > 0 && (
+      {/* Escalation Alert Banner when students reach Notice 1, Notice 2, Formal Warning, or Strike-off */}
+      {escalationSummary.activeAlertsCount > 0 && (
         <div
           role="status"
-          className="bg-rose-50 border border-rose-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4"
+          className={`border rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 ${
+            escalationSummary.strikeOffCount > 0 ||
+            escalationSummary.formalWarningCount > 0
+              ? 'bg-rose-50 border-rose-200'
+              : 'bg-amber-50 border-amber-200'
+          }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <ShieldAlert className="w-5 h-5 text-rose-700 shrink-0" />
-            <div className="text-sm text-rose-950">
+            <ShieldAlert
+              className={`w-5 h-5 shrink-0 ${
+                escalationSummary.strikeOffCount > 0 ||
+                escalationSummary.formalWarningCount > 0
+                  ? 'text-rose-700'
+                  : 'text-amber-700'
+              }`}
+            />
+            <div className="text-sm text-slate-900">
               <span className="font-semibold">
-                تنبيه انضباط: {exceededAlertsCount}{' '}
-                {exceededAlertsCount === 1 ? 'تلميذ تجاوز' : 'تلاميذ تجاوزوا'}{' '}
-                الحد المسموح للغيابات غير المبررة
+                تنبيهات الغياب القانونية: {escalationSummary.activeAlertsCount}{' '}
+                {escalationSummary.activeAlertsCount === 1 ? 'تلميذ' : 'تلاميذ'}
               </span>
-              <span className="text-rose-800 mr-2 tabular-nums">
-                (أكثر من {alertThreshold}{' '}
-                {alertThreshold === 1 ? 'غياب' : 'غيابات'})
+              <span className="text-slate-700 mr-2 text-xs sm:text-sm tabular-nums">
+                (إشعار 1: {escalationSummary.notice1Count} · إشعار 2:{' '}
+                {escalationSummary.notice2Count} · إعذار:{' '}
+                {escalationSummary.formalWarningCount} · الشطب:{' '}
+                {escalationSummary.strikeOffCount})
               </span>
             </div>
           </div>
           <button
             type="button"
             onClick={scrollToAlerts}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className={`px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              escalationSummary.strikeOffCount > 0 ||
+              escalationSummary.formalWarningCount > 0
+                ? 'bg-rose-700 hover:bg-rose-800'
+                : 'bg-amber-700 hover:bg-amber-800'
+            }`}
           >
-            عرض قائمة التنبيهات
+            مراجعة التنبيهات والإشعارات
           </button>
         </div>
       )}
@@ -255,27 +483,37 @@ export function DashboardView({
 
         <div
           className={`bg-white border rounded-xl p-5 flex flex-col justify-between ${
-            exceededAlertsCount > 0 ? 'border-rose-300' : 'border-slate-200'
+            escalationSummary.activeAlertsCount > 0
+              ? 'border-rose-300'
+              : 'border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>تجاوزوا حد الغياب غير المبرر</span>
+            <span>تنبيهات الغياب (3+ أيام)</span>
             <ShieldAlert
               className={`w-4 h-4 ${
-                exceededAlertsCount > 0 ? 'text-rose-700' : 'text-slate-400'
+                escalationSummary.activeAlertsCount > 0
+                  ? 'text-rose-700'
+                  : 'text-slate-400'
               }`}
             />
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
+          <div className="mt-3 flex items-baseline justify-between gap-2">
             <span
               className={`text-3xl font-bold tabular-nums ${
-                exceededAlertsCount > 0 ? 'text-rose-700' : 'text-slate-900'
+                escalationSummary.activeAlertsCount > 0
+                  ? 'text-rose-700'
+                  : 'text-slate-900'
               }`}
             >
-              {exceededAlertsCount}
+              {escalationSummary.activeAlertsCount}
             </span>
             <span className="text-xs text-slate-500 tabular-nums">
-              الحد: &gt; {alertThreshold} · على الحد: {approachingAlertsCount}
+              إشعارات:{' '}
+              {escalationSummary.notice1Count + escalationSummary.notice2Count}{' '}
+              · إعذار/شطب:{' '}
+              {escalationSummary.formalWarningCount +
+                escalationSummary.strikeOffCount}
             </span>
           </div>
         </div>
@@ -466,92 +704,151 @@ export function DashboardView({
         </section>
       </div>
 
-      {/* Threshold-Based Unexplained Absence Alerts Section */}
+      {/* 4-Stage Legal Absence Escalation Alerts Section */}
       <section
-        id="threshold-alerts-section"
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+        id="absence-escalation-section"
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+            <Bell className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900">
-                نظام التنبيه عند تجاوز حد الغيابات غير المبررة
+                تنبيهات وإشعارات غياب التلاميذ (السلم القانوني)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                إبراز التلاميذ الذين تجاوزوا الحد المسموح به (أكثر من{' '}
-                <span className="font-semibold text-slate-700 tabular-nums">
-                  {alertThreshold}
-                </span>{' '}
-                {alertThreshold === 1 ? 'غياب غير مبرر' : 'غيابات غير مبررة'})
+                متابعة تلقائية لأيام الغياب غير المبررة وتوثيق الإشعار 1 والإشعار
+                2 والإعذار ومقرر الشطب
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Segmented Filter */}
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setAlertFilter('exceeded')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
-                  alertFilter === 'exceeded'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                المتجاوزون للحد ({exceededAlertsCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setAlertFilter('all')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
-                  alertFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                شامل المقتربين ({chronicAbsentees.length})
-              </button>
-            </div>
+          <div className="text-xs text-slate-600 tabular-nums">
+            بانتظار توثيق الإجراء:{' '}
+            <strong className="text-rose-700">
+              {escalationSummary.pendingActionCount}
+            </strong>
+          </div>
+        </div>
 
-            {/* Threshold Stepper Control */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-              <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                عتبة التنبيه:
-              </span>
-              <button
-                type="button"
-                disabled={updatingThreshold || alertThreshold <= 1}
-                onClick={() => onUpdateThreshold(alertThreshold - 1)}
-                aria-label="إنقاص عتبة التنبيه"
-                className="w-7 h-7 flex items-center justify-center rounded-md bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-sm font-bold text-slate-900 w-6 text-center tabular-nums">
-                {alertThreshold}
-              </span>
-              <button
-                type="button"
-                disabled={updatingThreshold || alertThreshold >= 30}
-                onClick={() => onUpdateThreshold(alertThreshold + 1)}
-                aria-label="زيادة عتبة التنبيه"
-                className="w-7 h-7 flex items-center justify-center rounded-md bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+        {/* 4-Stage Escalation Ladder Legend */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/80">
+            <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+              <span>01. إشعار 1</span>
+              <span className="tabular-nums">3 أيام غياب</span>
             </div>
+            <p className="text-xs text-slate-600 mt-1">
+              عند غياب التلميذ 3 أيام غير مبررة · المسجلون:{' '}
+              <strong className="text-slate-900 tabular-nums">
+                {escalationSummary.notice1Count}
+              </strong>
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-orange-50/50 border border-orange-200/80">
+            <div className="flex items-center justify-between text-xs font-semibold text-orange-800">
+              <span>02. إشعار 2</span>
+              <span className="tabular-nums">+7 أيام (10 أيام)</span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              إذا غاب 7 أيام بعد الإشعار الأول · المسجلون:{' '}
+              <strong className="text-slate-900 tabular-nums">
+                {escalationSummary.notice2Count}
+              </strong>
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-rose-50/50 border border-rose-200/80">
+            <div className="flex items-center justify-between text-xs font-semibold text-rose-800">
+              <span>03. إعذار</span>
+              <span className="tabular-nums">+15 يوماً (25 يوماً)</span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              15 يوماً بعد الإشعار الثاني · المسجلون:{' '}
+              <strong className="text-slate-900 tabular-nums">
+                {escalationSummary.formalWarningCount}
+              </strong>
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-rose-100/60 border border-rose-300">
+            <div className="flex items-center justify-between text-xs font-bold text-rose-900">
+              <span>04. الشطب</span>
+              <span className="tabular-nums">32 يوم غياب</span>
+            </div>
+            <p className="text-xs text-slate-700 mt-1">
+              عند بلوغ يوم 32 من الغياب غير المبرر · المسجلون:{' '}
+              <strong className="text-rose-900 tabular-nums">
+                {escalationSummary.strikeOffCount}
+              </strong>
+            </p>
+          </div>
+        </div>
+
+        {/* Filter Bar + Search */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            {(
+              [
+                {
+                  id: 'active',
+                  label: `كل التنبيهات (${escalationSummary.activeAlertsCount})`,
+                },
+                {
+                  id: 'notice_1',
+                  label: `إشعار 1 (${escalationSummary.notice1Count})`,
+                },
+                {
+                  id: 'notice_2',
+                  label: `إشعار 2 (${escalationSummary.notice2Count})`,
+                },
+                {
+                  id: 'formal_warning',
+                  label: `إعذار (${escalationSummary.formalWarningCount})`,
+                },
+                {
+                  id: 'strike_off',
+                  label: `الشطب (${escalationSummary.strikeOffCount})`,
+                },
+                {
+                  id: 'monitoring',
+                  label: `مراقبة 1–2 يوم (${escalationSummary.monitoringCount})`,
+                },
+              ] as Array<{ id: AlertStageFilter; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStageFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                  stageFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative min-w-[220px] flex-1 max-w-xs">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={alertSearch}
+              onChange={(e) => setAlertSearch(e.target.value)}
+              placeholder="بحث باسم التلميذ أو القسم..."
+              className="w-full pr-9 pl-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+            />
           </div>
         </div>
 
         {displayedAlerts.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-500">
-            {alertFilter === 'exceeded'
-              ? `لا يوجد أي تلميذ تجاوز عتبة ${alertThreshold} ${
-                  alertThreshold === 1 ? 'غياب' : 'غيابات'
-                } غير مبررة حالياً.`
-              : 'لا توجد حالات غياب غير مبرر تستدعي التنبيه حالياً.'}
+            {stageFilter === 'active'
+              ? 'لا يوجد أي تلميذ بلغ 3 أيام غياب غير مبررة حالياً.'
+              : 'لا يوجد تلاميذ ضمن هذا التصنيف حالياً.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -560,23 +857,32 @@ export function DashboardView({
                 <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
                   <th className="py-2.5 px-3">التلميذ</th>
                   <th className="py-2.5 px-3">القسم</th>
-                  <th className="py-2.5 px-3">مستوى التنبيه</th>
-                  <th className="py-2.5 px-3">غير مبرر</th>
-                  <th className="py-2.5 px-3">آخر غياب غير مبرر</th>
-                  <th className="py-2.5 px-3">مبرر / تأخر</th>
+                  <th className="py-2.5 px-3">أيام الغياب</th>
+                  <th className="py-2.5 px-3">المرحلة القانونية</th>
+                  <th className="py-2.5 px-3">توثيق الإشعارات</th>
                   <th className="py-2.5 px-3">ولي الأمر</th>
-                  <th className="py-2.5 px-3 text-left">إجراء</th>
+                  <th className="py-2.5 px-3 text-left">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {displayedAlerts.map((st) => {
-                  const isCritical = st.alertLevel === 'critical';
-                  const isExceeded = st.alertLevel === 'exceeded';
-                  const rowBg = isCritical
-                    ? 'bg-rose-50/80 hover:bg-rose-50'
-                    : isExceeded
-                    ? 'bg-rose-50/40 hover:bg-rose-50/70'
-                    : 'bg-amber-50/30 hover:bg-amber-50/60';
+                  const rowBg =
+                    st.escalationStage === 'strike_off'
+                      ? 'bg-rose-50/90 hover:bg-rose-50'
+                      : st.escalationStage === 'formal_warning'
+                      ? 'bg-rose-50/45 hover:bg-rose-50/75'
+                      : st.escalationStage === 'notice_2'
+                      ? 'bg-orange-50/40 hover:bg-orange-50/70'
+                      : st.escalationStage === 'notice_1'
+                      ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                      : 'hover:bg-slate-50/80';
+
+                  const issuedSummary =
+                    st.issuedNotices.length > 0
+                      ? st.issuedNotices
+                          .map((n) => ABSENCE_ESCALATION_META[n.stage].shortLabel)
+                          .join(' · ')
+                      : '';
 
                   return (
                     <tr key={st.studentId} className={rowBg}>
@@ -591,38 +897,56 @@ export function DashboardView({
                       <td className="py-3 px-3 text-slate-700 text-xs sm:text-sm">
                         {st.className}
                       </td>
+                      <td className="py-3 px-3 tabular-nums">
+                        <div className="font-bold text-rose-700">
+                          {st.absentDaysCount}{' '}
+                          {st.absentDaysCount === 1
+                            ? 'يوم'
+                            : st.absentDaysCount <= 10
+                            ? 'أيام'
+                            : 'يوماً'}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {st.unexcusedCount} حصة · آخر غياب:{' '}
+                          {st.lastUnexplainedDate
+                            ? formatArabicDate(st.lastUnexplainedDate)
+                            : '—'}
+                        </div>
+                      </td>
                       <td className="py-3 px-3">
-                        {isCritical ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 whitespace-nowrap">
-                            <AlertOctagon className="w-4 h-4 shrink-0" />
-                            <span>
-                              تجاوز حرج (+{st.excessCount} فوق الحد)
-                            </span>
-                          </span>
-                        ) : isExceeded ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 whitespace-nowrap">
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                            <span>
-                              تجاوز الحد (+{st.excessCount} فوق الحد)
-                            </span>
-                          </span>
+                        {renderEscalationBadge(st.escalationStage)}
+                        {st.nextStage &&
+                          st.daysToNextStage !== null &&
+                          st.daysToNextStage > 0 && (
+                            <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                              متبقي {st.daysToNextStage}{' '}
+                              {st.daysToNextStage === 1
+                                ? 'يوم'
+                                : st.daysToNextStage <= 10
+                                ? 'أيام'
+                                : 'يوماً'}{' '}
+                              على {ABSENCE_ESCALATION_META[st.nextStage].shortLabel}
+                            </div>
+                          )}
+                      </td>
+                      <td className="py-3 px-3 text-xs">
+                        {issuedSummary ? (
+                          <div className="text-teal-800 font-medium">
+                            موثق: {issuedSummary}
+                          </div>
+                        ) : null}
+                        {st.pendingAction ? (
+                          <div className="text-rose-700 font-semibold mt-0.5">
+                            بانتظار إصدار{' '}
+                            {ABSENCE_ESCALATION_META[st.escalationStage].shortLabel}
+                          </div>
+                        ) : st.escalationStage !== 'monitoring' ? (
+                          <div className="text-slate-500 mt-0.5">
+                            تم توثيق المرحلة الحالية
+                          </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
-                            <Clock className="w-3.5 h-3.5 shrink-0" />
-                            <span>بلغ الحد الأقصى</span>
-                          </span>
+                          <span className="text-slate-400">لم يبلغ 3 أيام</span>
                         )}
-                      </td>
-                      <td className="py-3 px-3 font-bold text-rose-700 tabular-nums">
-                        {st.unexcusedCount}
-                      </td>
-                      <td className="py-3 px-3 text-xs text-slate-600 tabular-nums">
-                        {st.lastUnexplainedDate
-                          ? formatArabicDate(st.lastUnexplainedDate)
-                          : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-xs text-slate-600 tabular-nums">
-                        {st.excusedCount} مبرر · {st.lateCount} تأخر
                       </td>
                       <td className="py-3 px-3 text-slate-700 text-xs">
                         {st.guardianName && (
@@ -638,13 +962,22 @@ export function DashboardView({
                         )}
                       </td>
                       <td className="py-3 px-3 text-left">
-                        <button
-                          type="button"
-                          onClick={() => onOpenStudentLogs(st.studentName)}
-                          className="px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          مراجعة وتبرير
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openNoticeModal(st)}
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            إصدار / طباعة
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenStudentLogs(st.studentName)}
+                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            التبرير
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -666,7 +999,7 @@ export function DashboardView({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 برّر غياب أو تأخر التلاميذ من هنا، وستظهر نتيجة التبرير مباشرةً
-                في تطبيق الأستاذ وسجلات المنصة.
+                في تطبيق الأستاذ وسجلات المنصة وتُحدَّث عدادات التنبيه تلقائياً.
               </p>
             </div>
           </div>
@@ -749,6 +1082,7 @@ export function DashboardView({
         )}
       </section>
 
+      {/* Inline Justification Modal */}
       {justifyingItem && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
@@ -848,6 +1182,473 @@ export function DashboardView({
           </div>
         </div>
       )}
+
+      {/* Legal Notice Documentation & Official Print Modal */}
+      {activeNoticeStudent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  إصدار وتوثيق إشعار الغياب — {activeNoticeStudent.studentName}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {activeNoticeStudent.className} · إجمالي الغياب غير المبرر:{' '}
+                  {activeNoticeStudent.absentDaysCount} أيام
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoticeModalStudentId(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {noticeError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                {noticeError}
+              </div>
+            )}
+            {noticeFeedback && (
+              <div className="p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>{noticeFeedback}</span>
+              </div>
+            )}
+
+            {/* Stage Selector */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">
+                اختر نوع الوثيقة / المرحلة القانونية
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {ISSUED_NOTICE_STAGES.map((stageKey) => {
+                  const meta = ABSENCE_ESCALATION_META[stageKey];
+                  const isIssued = activeNoticeStudent.issuedNotices.some(
+                    (n) => n.stage === stageKey
+                  );
+                  const isReached =
+                    activeNoticeStudent.absentDaysCount >= meta.thresholdDays;
+                  const isSelected = noticeStage === stageKey;
+
+                  return (
+                    <button
+                      key={stageKey}
+                      type="button"
+                      onClick={() => handleSelectNoticeStage(stageKey)}
+                      className={`p-2.5 text-right rounded-lg border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : isReached
+                          ? 'bg-white text-slate-900 border-slate-300 hover:bg-slate-50'
+                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                        <span>{meta.shortLabel}</span>
+                        <span className="tabular-nums text-[11px] opacity-85">
+                          {meta.thresholdDays}ي
+                        </span>
+                      </div>
+                      <div className="text-[11px] mt-1 opacity-90">
+                        {isIssued
+                          ? 'تم التوثيق'
+                          : isReached
+                          ? 'مستحق الآن'
+                          : 'لم يبلغ الحد'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Optional Official Letterhead Inputs (Not printed) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  مديرية التربية لولاية
+                </label>
+                <input
+                  type="text"
+                  value={docWilaya}
+                  onChange={(e) => {
+                    setDocWilaya(e.target.value);
+                    localStorage.setItem('hader_doc_wilaya', e.target.value);
+                  }}
+                  placeholder="مثال: تبسة"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  متوسطة
+                </label>
+                <input
+                  type="text"
+                  value={docSchoolName}
+                  onChange={(e) => {
+                    setDocSchoolName(e.target.value);
+                    localStorage.setItem('hader_doc_school', e.target.value);
+                  }}
+                  placeholder="اسم المتوسطة"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  حرر في (البلدية / الولاية)
+                </label>
+                <input
+                  type="text"
+                  value={docCity}
+                  onChange={(e) => {
+                    setDocCity(e.target.value);
+                    localStorage.setItem('hader_doc_city', e.target.value);
+                  }}
+                  placeholder="مثال: تبسة"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  الرقم التسلسلي للإشعار
+                </label>
+                <input
+                  type="text"
+                  value={docRefNumber}
+                  onChange={(e) => setDocRefNumber(e.target.value)}
+                  placeholder="مثال: 14"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  تاريخ ميلاد التلميذ (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={docBirthDate}
+                  onChange={(e) => setDocBirthDate(e.target.value)}
+                  placeholder="YYYY/MM/DD"
+                  dir="ltr"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700 text-right"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  عنوان ولي الأمر
+                </label>
+                <input
+                  type="text"
+                  value={docGuardianAddress}
+                  onChange={(e) => setDocGuardianAddress(e.target.value)}
+                  placeholder="العنوان أو الهاتف"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                />
+              </div>
+            </div>
+
+            {/* Official Document Preview Matching Standard Algerian School Notice Layout */}
+            {(() => {
+              const now = new Date();
+              const currentYear = now.getFullYear();
+              const currentMonth = now.getMonth() + 1;
+              const schoolStartYear =
+                currentMonth >= 9 ? currentYear : currentYear - 1;
+              const schoolYearText = `${schoolStartYear + 1}/${schoolStartYear}`;
+              const todaySlash = `${currentYear}/${String(currentMonth).padStart(
+                2,
+                '0'
+              )}/${String(now.getDate()).padStart(2, '0')}`;
+
+              const formatSlash = (isoDate: string) =>
+                isoDate ? isoDate.replace(/-/g, '/') : '';
+
+              const firstAbsentDate = activeNoticeStudent.absentDates[0]
+                ? formatSlash(activeNoticeStudent.absentDates[0])
+                : '......................';
+
+              const notice1Rec = activeNoticeStudent.issuedNotices.find(
+                (n) => n.stage === 'notice_1'
+              );
+              const notice2Rec = activeNoticeStudent.issuedNotices.find(
+                (n) => n.stage === 'notice_2'
+              );
+              const warningRec = activeNoticeStudent.issuedNotices.find(
+                (n) => n.stage === 'formal_warning'
+              );
+
+              const subjectText =
+                noticeStage === 'notice_1'
+                  ? 'الإشعار الأول بالغياب'
+                  : noticeStage === 'notice_2'
+                  ? 'الإشعار الثاني بالغياب'
+                  : noticeStage === 'formal_warning'
+                  ? 'الإعذار بالغياب'
+                  : 'مقرر الشطب بسبب الغياب';
+
+              const referenceText =
+                noticeStage === 'notice_1'
+                  ? 'القرار الوزاري رقم 833 المؤرخ في 1991/11/13'
+                  : noticeStage === 'notice_2'
+                  ? `الإشعار الأول بالغياب بتاريخ : ${
+                      notice1Rec
+                        ? formatSlash(notice1Rec.issuedAt.slice(0, 10))
+                        : '....................'
+                    }`
+                  : noticeStage === 'formal_warning'
+                  ? `الإشعار الثاني بالغياب بتاريخ : ${
+                      notice2Rec
+                        ? formatSlash(notice2Rec.issuedAt.slice(0, 10))
+                        : '....................'
+                    }`
+                  : `الإعذار بالغياب بتاريخ : ${
+                      warningRec
+                        ? formatSlash(warningRec.issuedAt.slice(0, 10))
+                        : '....................'
+                    }`;
+
+              const legalClauseLine =
+                noticeStage === 'notice_1'
+                  ? 'في المؤسسات التعليمية ولاسيما المادة : 20 منه،'
+                  : noticeStage === 'notice_2'
+                  ? 'في المؤسسات التعليمية ولاسيما المادة : 21 منه، وبناءً على الإشعار الأول المشار إليه في المرجع أعلاه'
+                  : noticeStage === 'formal_warning'
+                  ? 'في المؤسسات التعليمية ولاسيما المادة : 21 منه، وبناءً على الإشعار الثاني المشار إليه في المرجع أعلاه وبعد انقضاء 15 يوماً دون تبرير'
+                  : 'في المؤسسات التعليمية، وبناءً على الإعذار المشار إليه في المرجع أعلاه وبعد بلوغ 32 يوماً من الغياب دون تبرير';
+
+              return (
+                <div
+                  id="printable-notice-sheet"
+                  className="border border-slate-300 rounded-xl px-7 py-7 bg-white text-black space-y-5 leading-relaxed"
+                >
+                  {/* Top Republic Header */}
+                  <div className="text-center space-y-1.5">
+                    <div className="text-sm font-bold tracking-wide">
+                      الجمهورية الجزائرية الديمقراطية الشعبية
+                    </div>
+                    <div className="text-sm font-bold">
+                      وزارة التربية الوطنية
+                    </div>
+                  </div>
+
+                  {/* Two-Column Official Header Row */}
+                  <div className="flex items-start justify-between gap-4 pt-1 text-[13px] font-semibold">
+                    {/* Right Column (School Info) */}
+                    <div className="space-y-1.5 text-right">
+                      <div>
+                        مديرية التربية لولاية :{' '}
+                        <span className="font-bold">
+                          {docWilaya.trim() || '................'}
+                        </span>
+                      </div>
+                      <div>
+                        متوسطة :{' '}
+                        <span className="font-bold">
+                          {docSchoolName.trim() || '................'}
+                        </span>
+                      </div>
+                      <div className="tabular-nums">
+                        الرقم :{' '}
+                        <span dir="ltr">
+                          {currentYear} / {docRefNumber.trim() || '............'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Left Column (Barcode + School Year) */}
+                    <div className="flex flex-col items-center text-center space-y-1.5 shrink-0">
+                      <div className="text-[10px] font-bold">رقم التعريف</div>
+                      <svg
+                        width={barcodeBars.width}
+                        height="30"
+                        viewBox={`0 0 ${barcodeBars.width} 30`}
+                        aria-label="الرمز الشريطي للتلميذ"
+                        className="bg-white"
+                      >
+                        {barcodeBars.bars.map((bar, idx) => (
+                          <rect
+                            key={idx}
+                            x={bar.x}
+                            y={0}
+                            width={bar.w}
+                            height={30}
+                            fill="#000000"
+                          />
+                        ))}
+                      </svg>
+                      <div className="text-[13px] font-semibold tabular-nums pt-0.5">
+                        السنة الدراسية :{' '}
+                        <span dir="ltr">{schoolYearText}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Left-Aligned Addressee Block */}
+                  <div className="w-64 mr-auto text-right text-[13px] font-semibold space-y-1 pt-2">
+                    <div className="text-center pl-8 font-bold">إلى</div>
+                    <div>
+                      السيد(ة) :{' '}
+                      <span className="font-bold">
+                        {activeNoticeStudent.guardianName ||
+                          '........................'}
+                      </span>
+                    </div>
+                    <div>
+                      العنوان :{' '}
+                      <span>
+                        {docGuardianAddress.trim() || '........................'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Subject & Reference Block */}
+                  <div className="pr-2 sm:pr-12 text-[13px] font-bold space-y-1 pt-2">
+                    <div>الموضوع : {subjectText}</div>
+                    <div>المرجع : {referenceText}</div>
+                  </div>
+
+                  {/* Official Decision Body */}
+                  <div className="space-y-3 text-[13px] font-medium pt-2">
+                    <p>
+                      بناءً على القرار الوزاري رقم : 833 والمؤرخ في :{' '}
+                      <span dir="ltr" className="tabular-nums">
+                        1991/11/13
+                      </span>{' '}
+                      والمتعلق بمواظبة التلاميذ
+                    </p>
+                    <p>{legalClauseLine}</p>
+                    <p className="pt-1">
+                      يؤسفني أن أنهي إلى علمكم بأن ابنكم :{' '}
+                      <strong className="font-bold text-black">
+                        {activeNoticeStudent.studentName}
+                      </strong>
+                    </p>
+                    <p className="tabular-nums">
+                      المولود بتاريخ :{' '}
+                      <span dir="ltr">
+                        {docBirthDate.trim() || '....................'}
+                      </span>{' '}
+                      من القسم :{' '}
+                      <strong className="font-bold text-black">
+                        {activeNoticeStudent.className}
+                      </strong>
+                    </p>
+                    <p className="tabular-nums">
+                      قد تغيّب عن الدراسة منذ :{' '}
+                      <strong dir="ltr" className="font-bold">
+                        {firstAbsentDate}
+                      </strong>{' '}
+                      إلى غاية يومنا هذا ({activeNoticeStudent.absentDaysCount}{' '}
+                      أيام غياب غير مبرر).
+                    </p>
+                    <p>
+                      {noticeStage === 'strike_off'
+                        ? 'وعليه تقرّر شطب المعني(ة) من قوائم المؤسسة ابتداءً من تاريخ تحرير هذا المقرر.'
+                        : `لذا نطلب منكم الحضور إلى المؤسسة لتبرير الغياب فور استلامكم هذا ${
+                            noticeStage === 'formal_warning'
+                              ? 'الإعذار'
+                              : 'الإشعار'
+                          }.`}
+                    </p>
+                  </div>
+
+                  {/* Bottom Left Signature Block */}
+                  <div className="w-64 mr-auto text-center text-[13px] font-semibold space-y-1.5 pt-4 pb-6">
+                    <div className="tabular-nums">
+                      حرر في : {docCity.trim() || '..........'} بتاريخ :{' '}
+                      <span dir="ltr">{todaySlash}</span>
+                    </div>
+                    <div className="font-bold">مدير(ة) المؤسسة</div>
+                    <div className="text-xs font-medium pt-6">
+                      الاسم واللقب مع الإمضاء والختم
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Record / Issue Form */}
+            <form onSubmit={handleIssueNotice} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  ملاحظات توثيق الإرسال أو رقم البريد المضمون (اختياري)
+                </label>
+                <input
+                  type="text"
+                  value={noticeNotes}
+                  onChange={(e) => setNoticeNotes(e.target.value)}
+                  placeholder="مثال: سُلّم الإشعار لولي الأمر يدوياً أو عبر البريد المضمون رقم..."
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                />
+              </div>
+
+              {existingNoticeForSelectedStage && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span>
+                    موثق بتاريخ{' '}
+                    <strong className="text-slate-900">
+                      {formatArabicDate(
+                        existingNoticeForSelectedStage.issuedAt.slice(0, 10)
+                      )}
+                    </strong>{' '}
+                    بواسطة {existingNoticeForSelectedStage.issuedByName} (عند{' '}
+                    {existingNoticeForSelectedStage.absentDaysAtIssue} أيام غياب)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingNotice}
+                    onClick={() =>
+                      handleDeleteNotice(existingNoticeForSelectedStage.id)
+                    }
+                    className="inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>إلغاء التوثيق</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>طباعة الوثيقة</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNoticeModalStudentId(null)}
+                    className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  >
+                    إغلاق
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingNotice}
+                    className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  >
+                    {savingNotice
+                      ? 'جاري التوثيق...'
+                      : existingNoticeForSelectedStage
+                      ? `تحديث توثيق ${noticeModalMeta.shortLabel}`
+                      : `توثيق إرسال ${noticeModalMeta.shortLabel}`}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

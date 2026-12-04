@@ -1,4 +1,8 @@
-import type { AttendanceLogItem } from '../types.ts';
+import type {
+  AbsenceEscalationStage,
+  AttendanceLogItem,
+  IssuedAbsenceNoticeStage,
+} from '../types.ts';
 
 let inMemoryAuthToken: string | null = null;
 
@@ -48,6 +52,78 @@ export const STATUS_LABELS: Record<string, string> = {
   absent: 'غائب',
   late: 'متأخر',
   excused: 'غائب مبرر',
+};
+
+export const ISSUED_NOTICE_STAGES: IssuedAbsenceNoticeStage[] = [
+  'notice_1',
+  'notice_2',
+  'formal_warning',
+  'strike_off',
+];
+
+export const ABSENCE_ESCALATION_META: Record<
+  AbsenceEscalationStage,
+  {
+    label: string;
+    shortLabel: string;
+    documentTitle: string;
+    thresholdDays: number;
+    ruleText: string;
+    legalBody: string;
+  }
+> = {
+  normal: {
+    label: 'منضبط',
+    shortLabel: 'منضبط',
+    documentTitle: '',
+    thresholdDays: 0,
+    ruleText: 'لا يوجد غياب غير مبرر',
+    legalBody: '',
+  },
+  monitoring: {
+    label: 'قيد المراقبة (أقل من 3 أيام)',
+    shortLabel: 'قيد المراقبة',
+    documentTitle: '',
+    thresholdDays: 1,
+    ruleText: 'أقل من 3 أيام غياب غير مبرر',
+    legalBody: '',
+  },
+  notice_1: {
+    label: 'إشعار 1 (3 أيام غياب)',
+    shortLabel: 'إشعار 1',
+    documentTitle: 'إشعار أول بالغياب',
+    thresholdDays: 3,
+    ruleText: 'عند غياب التلميذ 3 أيام غير مبررة',
+    legalBody:
+      'ليكن في علمكم أن التلميذ(ة) المذكور(ة) أعلاه قد تغيّب(ت) عن الدراسة لمدة 3 أيام فأكثر دون مبرر مقبول، وعليه يرجى التقرب من إدارة المتوسطة في أقرب وقت لتقديم التبرير اللازم ومراجعة وضعيته(ـا) الدراسية.',
+  },
+  notice_2: {
+    label: 'إشعار 2 (7 أيام بعد الإشعار 1)',
+    shortLabel: 'إشعار 2',
+    documentTitle: 'إشعار ثانٍ بالغياب',
+    thresholdDays: 10,
+    ruleText: 'بعد غياب 7 أيام إضافية من الإشعار 1 (10 أيام)',
+    legalBody:
+      'نظراً لاستمرار غياب التلميذ(ة) لمدة 7 أيام إضافية بعد الإشعار الأول (بلوغ 10 أيام غياب دون تبرير)، نوجه لكم هذا الإشعار الثاني بضرورة الحضور الفوري لإدارة المتوسطة مصحوبين بالوثائق المبررة للغياب.',
+  },
+  formal_warning: {
+    label: 'إعذار (15 يوماً بعد الإشعار 2)',
+    shortLabel: 'إعذار',
+    documentTitle: 'إعذار رسمي بالغياب غير المبرر',
+    thresholdDays: 25,
+    ruleText: 'بعد 15 يوماً من الإشعار 2 (25 يوماً)',
+    legalBody:
+      'بناءً على عدم استجابتكم للإشعارين الأول والثاني وبلوغ مدة الغياب 15 يوماً بعد الإشعار الثاني (25 يوماً فأكثر دون مبرر)، يُعتبر هذا إشعاراً رسمياً بالإعذار قبل مباشرة إجراءات الشطب القانونية في حال عدم الالتحاق وتبرير الغياب.',
+  },
+  strike_off: {
+    label: 'الشطب (32 يوم غياب)',
+    shortLabel: 'الشطب',
+    documentTitle: 'مقرر شطب تلميذ بسبب الغياب',
+    thresholdDays: 32,
+    ruleText: 'عند بلوغ 32 يوم غياب غير مبرر',
+    legalBody:
+      'تطبيقاً للتنظيم المدرسي المعمول به ونظراً لبلوغ غيابات التلميذ(ة) غير المبررة 32 يوماً فأكثر دون استجابة للإشعارات والإعذار الموجه، تقرّر شطب التلميذ(ة) من قوائم المتوسطة ابتداءً من تاريخ تحرير هذا المقرر.',
+  },
 };
 
 export const PERIOD_OPTIONS = [

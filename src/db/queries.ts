@@ -6,12 +6,22 @@ import {
   attendanceSessions,
   classes,
   schoolSettings,
+  studentAbsenceNotices,
   students,
   teacherClassAssignments,
 } from './schema.ts';
 import type { PublicAccount } from './accounts.ts';
 
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
+export type IssuedAbsenceNoticeStage =
+  | 'notice_1'
+  | 'notice_2'
+  | 'formal_warning'
+  | 'strike_off';
+export type AbsenceEscalationStage =
+  | 'normal'
+  | 'monitoring'
+  | IssuedAbsenceNoticeStage;
 
 const VALID_STATUSES: ReadonlySet<string> = new Set([
   'present',
@@ -19,6 +29,52 @@ const VALID_STATUSES: ReadonlySet<string> = new Set([
   'late',
   'excused',
 ]);
+
+const VALID_NOTICE_STAGES: ReadonlySet<string> = new Set([
+  'notice_1',
+  'notice_2',
+  'formal_warning',
+  'strike_off',
+]);
+
+export function resolveAbsenceEscalation(absentDaysCount: number): {
+  stage: AbsenceEscalationStage;
+  nextStage: IssuedAbsenceNoticeStage | null;
+  daysToNextStage: number | null;
+} {
+  if (absentDaysCount >= 32) {
+    return { stage: 'strike_off', nextStage: null, daysToNextStage: 0 };
+  }
+  if (absentDaysCount >= 25) {
+    return {
+      stage: 'formal_warning',
+      nextStage: 'strike_off',
+      daysToNextStage: 32 - absentDaysCount,
+    };
+  }
+  if (absentDaysCount >= 10) {
+    return {
+      stage: 'notice_2',
+      nextStage: 'formal_warning',
+      daysToNextStage: 25 - absentDaysCount,
+    };
+  }
+  if (absentDaysCount >= 3) {
+    return {
+      stage: 'notice_1',
+      nextStage: 'notice_2',
+      daysToNextStage: 10 - absentDaysCount,
+    };
+  }
+  if (absentDaysCount >= 1) {
+    return {
+      stage: 'monitoring',
+      nextStage: 'notice_1',
+      daysToNextStage: 3 - absentDaysCount,
+    };
+  }
+  return { stage: 'normal', nextStage: 'notice_1', daysToNextStage: 3 };
+}
 
 export async function getAuthorizedClasses(account: PublicAccount) {
   try {
@@ -298,13 +354,21 @@ export async function getClassStudentsWithStats(
       .select({
         studentId: attendanceRecords.studentId,
         status: attendanceRecords.status,
+        date: attendanceRecords.date,
+        justification: attendanceRecords.justification,
       })
       .from(attendanceRecords)
       .where(eq(attendanceRecords.classId, classId));
 
     const statsMap = new Map<
       number,
-      { present: number; absent: number; late: number; excused: number }
+      {
+        present: number;
+        absent: number;
+        late: number;
+        excused: number;
+        unexplainedDates: Set<string>;
+      }
     >();
     for (const r of recordRows) {
       const current = statsMap.get(r.studentId) || {
@@ -312,25 +376,38 @@ export async function getClassStudentsWithStats(
         absent: 0,
         late: 0,
         excused: 0,
+        unexplainedDates: new Set<string>(),
       };
       if (r.status === 'present') current.present += 1;
-      else if (r.status === 'absent') current.absent += 1;
-      else if (r.status === 'late') current.late += 1;
+      else if (r.status === 'absent') {
+        current.absent += 1;
+        const cleanJust = (r.justification || '').trim();
+        if (cleanJust === '' || cleanJust === 'غير مبرر') {
+          current.unexplainedDates.add(r.date);
+        }
+      } else if (r.status === 'late') current.late += 1;
       else if (r.status === 'excused') current.excused += 1;
       statsMap.set(r.studentId, current);
     }
 
     return {
       classItem,
-      students: studentRows.map((s) => ({
-        ...s,
-        stats: statsMap.get(s.id) || {
-          present: 0,
-          absent: 0,
-          late: 0,
-          excused: 0,
-        },
-      })),
+      students: studentRows.map((s) => {
+        const st = statsMap.get(s.id);
+        const absentDaysCount = st ? st.unexplainedDates.size : 0;
+        const escalation = resolveAbsenceEscalation(absentDaysCount);
+        return {
+          ...s,
+          stats: {
+            present: st?.present ?? 0,
+            absent: st?.absent ?? 0,
+            late: st?.late ?? 0,
+            excused: st?.excused ?? 0,
+            absentDaysCount,
+          },
+          escalationStage: escalation.stage,
+        };
+      }),
     };
   } catch (error) {
     console.error('Database query failed in getClassStudentsWithStats:', error);
@@ -930,6 +1007,90 @@ export async function updateAbsenceAlertThreshold(
   }
 }
 
+export async function issueStudentAbsenceNotice(
+  input: {
+    studentId: number;
+    stage: string;
+    absentDaysAtIssue?: number;
+    notes?: string;
+  },
+  account: PublicAccount
+) {
+  try {
+    if (account.role !== 'admin') {
+      return null;
+    }
+    if (!VALID_NOTICE_STAGES.has(input.stage)) {
+      throw new Error('مرحلة الإشعار المحددة غير صالحة.');
+    }
+
+    const db = getDb();
+    const studentRows = await db
+      .select({ id: students.id })
+      .from(students)
+      .where(eq(students.id, input.studentId))
+      .limit(1);
+    if (studentRows.length === 0) {
+      return null;
+    }
+
+    const cleanNotes = (input.notes || '').trim();
+    const daysCount = Math.max(0, Math.round(Number(input.absentDaysAtIssue) || 0));
+
+    const [saved] = await db
+      .insert(studentAbsenceNotices)
+      .values({
+        studentId: input.studentId,
+        stage: input.stage,
+        absentDaysAtIssue: daysCount,
+        issuedByAccountId: account.id,
+        issuedByName: account.fullName || account.username,
+        notes: cleanNotes,
+        issuedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [studentAbsenceNotices.studentId, studentAbsenceNotices.stage],
+        set: {
+          absentDaysAtIssue: daysCount,
+          issuedByAccountId: account.id,
+          issuedByName: account.fullName || account.username,
+          notes: cleanNotes,
+          issuedAt: new Date(),
+        },
+      })
+      .returning();
+
+    return saved;
+  } catch (error: any) {
+    if (error?.message === 'مرحلة الإشعار المحددة غير صالحة.') {
+      throw error;
+    }
+    console.error('Database query failed in issueStudentAbsenceNotice:', error);
+    throw new Error('تعذر توثيق إشعار الغياب.', { cause: error });
+  }
+}
+
+export async function deleteStudentAbsenceNotice(noticeId: number) {
+  try {
+    const db = getDb();
+    const existing = await db
+      .select({ id: studentAbsenceNotices.id })
+      .from(studentAbsenceNotices)
+      .where(eq(studentAbsenceNotices.id, noticeId))
+      .limit(1);
+    if (existing.length === 0) {
+      return false;
+    }
+    await db
+      .delete(studentAbsenceNotices)
+      .where(eq(studentAbsenceNotices.id, noticeId));
+    return true;
+  } catch (error) {
+    console.error('Database query failed in deleteStudentAbsenceNotice:', error);
+    throw new Error('تعذر حذف سجل الإشعار.', { cause: error });
+  }
+}
+
 export async function getAnalyticsSummary(
   account: PublicAccount,
   todayDate: string
@@ -956,6 +1117,16 @@ export async function getAnalyticsSummary(
         },
         trend7Days: [],
         chronicAbsentees: [],
+        escalationSummary: {
+          notice1Count: 0,
+          notice2Count: 0,
+          formalWarningCount: 0,
+          strikeOffCount: 0,
+          monitoringCount: 0,
+          activeAlertsCount: 0,
+          pendingActionCount: 0,
+        },
+        absenceAlerts: [],
         recentSessions: [],
         classBreakdown: [],
         pendingJustifications: [],
@@ -1027,10 +1198,47 @@ export async function getAnalyticsSummary(
       };
     });
 
+    const studentIds = allStudents.map((s) => s.id);
+    const noticeRows =
+      studentIds.length > 0
+        ? await db
+            .select()
+            .from(studentAbsenceNotices)
+            .where(inArray(studentAbsenceNotices.studentId, studentIds))
+        : [];
+
+    const noticesByStudent = new Map<
+      number,
+      Array<{
+        id: number;
+        studentId: number;
+        stage: IssuedAbsenceNoticeStage;
+        absentDaysAtIssue: number;
+        issuedByName: string;
+        notes: string;
+        issuedAt: string;
+      }>
+    >();
+    for (const n of noticeRows) {
+      if (!VALID_NOTICE_STAGES.has(n.stage)) continue;
+      const list = noticesByStudent.get(n.studentId) || [];
+      list.push({
+        id: n.id,
+        studentId: n.studentId,
+        stage: n.stage as IssuedAbsenceNoticeStage,
+        absentDaysAtIssue: n.absentDaysAtIssue,
+        issuedByName: n.issuedByName,
+        notes: n.notes,
+        issuedAt: n.issuedAt.toISOString(),
+      });
+      noticesByStudent.set(n.studentId, list);
+    }
+
     const studentAbsences = new Map<
       number,
       {
         unexplained: number;
+        unexplainedDates: Set<string>;
         excused: number;
         late: number;
         total: number;
@@ -1040,6 +1248,7 @@ export async function getAnalyticsSummary(
     for (const r of allRecords) {
       const curr = studentAbsences.get(r.studentId) || {
         unexplained: 0,
+        unexplainedDates: new Set<string>(),
         excused: 0,
         late: 0,
         total: 0,
@@ -1053,6 +1262,7 @@ export async function getAnalyticsSummary(
 
       if (isUnexplained) {
         curr.unexplained += 1;
+        curr.unexplainedDates.add(r.date);
         if (r.date > curr.lastUnexplainedDate) {
           curr.lastUnexplainedDate = r.date;
         }
@@ -1064,10 +1274,94 @@ export async function getAnalyticsSummary(
       studentAbsences.set(r.studentId, curr);
     }
 
+    const absenceAlerts = allStudents
+      .map((s) => {
+        const stats = studentAbsences.get(s.id) || {
+          unexplained: 0,
+          unexplainedDates: new Set<string>(),
+          excused: 0,
+          late: 0,
+          total: 0,
+          lastUnexplainedDate: '',
+        };
+        const cls = classMap.get(s.classId);
+        const absentDaysCount = stats.unexplainedDates.size;
+        const absentDates = Array.from(stats.unexplainedDates).sort();
+        const escalation = resolveAbsenceEscalation(absentDaysCount);
+        const studentNotices = noticesByStudent.get(s.id) || [];
+        const hasCurrentStageNotice =
+          escalation.stage !== 'normal' &&
+          escalation.stage !== 'monitoring' &&
+          studentNotices.some((n) => n.stage === escalation.stage);
+
+        return {
+          studentId: s.id,
+          studentName: s.fullName,
+          studentCode: s.studentCode,
+          guardianName: s.guardianName,
+          guardianPhone: s.guardianPhone,
+          className: cls?.name || '',
+          classId: s.classId,
+          gradeLevel: cls?.gradeLevel || '',
+          absentDaysCount,
+          unexcusedCount: stats.unexplained,
+          excusedCount: stats.excused,
+          lateCount: stats.late,
+          totalSessions: stats.total,
+          lastUnexplainedDate: stats.lastUnexplainedDate,
+          absentDates,
+          escalationStage: escalation.stage,
+          nextStage: escalation.nextStage,
+          daysToNextStage: escalation.daysToNextStage,
+          pendingAction:
+            escalation.stage !== 'normal' &&
+            escalation.stage !== 'monitoring' &&
+            !hasCurrentStageNotice,
+          issuedNotices: studentNotices,
+        };
+      })
+      .filter((s) => s.absentDaysCount >= 1)
+      .sort((a, b) => {
+        if (b.absentDaysCount !== a.absentDaysCount) {
+          return b.absentDaysCount - a.absentDaysCount;
+        }
+        return b.unexcusedCount - a.unexcusedCount;
+      });
+
+    const notice1Count = absenceAlerts.filter(
+      (s) => s.escalationStage === 'notice_1'
+    ).length;
+    const notice2Count = absenceAlerts.filter(
+      (s) => s.escalationStage === 'notice_2'
+    ).length;
+    const formalWarningCount = absenceAlerts.filter(
+      (s) => s.escalationStage === 'formal_warning'
+    ).length;
+    const strikeOffCount = absenceAlerts.filter(
+      (s) => s.escalationStage === 'strike_off'
+    ).length;
+    const monitoringCount = absenceAlerts.filter(
+      (s) => s.escalationStage === 'monitoring'
+    ).length;
+    const activeAlertsCount =
+      notice1Count + notice2Count + formalWarningCount + strikeOffCount;
+    const pendingActionCount = absenceAlerts.filter((s) => s.pendingAction).length;
+
+    const escalationSummary = {
+      notice1Count,
+      notice2Count,
+      formalWarningCount,
+      strikeOffCount,
+      monitoringCount,
+      activeAlertsCount,
+      pendingActionCount,
+    };
+
     const evaluatedAlerts = allStudents
       .map((s) => {
         const stats = studentAbsences.get(s.id) || {
           unexplained: 0,
+          unexplainedDates: new Set<string>(),
           excused: 0,
           late: 0,
           total: 0,
@@ -1226,6 +1520,8 @@ export async function getAnalyticsSummary(
       },
       trend7Days,
       chronicAbsentees,
+      escalationSummary,
+      absenceAlerts: absenceAlerts.slice(0, 100),
       recentSessions,
       classBreakdown,
       pendingJustifications,

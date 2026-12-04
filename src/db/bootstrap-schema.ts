@@ -124,6 +124,25 @@ const ATTENDANCE_SESSION_DUTY_MIGRATIONS = [
   `ALTER TABLE "attendance_sessions" ADD COLUMN IF NOT EXISTS "supervisor_name" text DEFAULT '' NOT NULL;`,
 ];
 
+const STUDENT_ABSENCE_NOTICES_MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS "student_absence_notices" (
+    "id" serial PRIMARY KEY NOT NULL,
+    "student_id" integer NOT NULL,
+    "stage" text NOT NULL,
+    "absent_days_at_issue" integer DEFAULT 0 NOT NULL,
+    "issued_by_account_id" integer,
+    "issued_by_name" text DEFAULT '' NOT NULL,
+    "notes" text DEFAULT '' NOT NULL,
+    "issued_at" timestamp DEFAULT now() NOT NULL,
+    CONSTRAINT "student_absence_notices_student_id_students_id_fk"
+      FOREIGN KEY ("student_id") REFERENCES "public"."students"("id") ON DELETE cascade,
+    CONSTRAINT "student_absence_notices_issued_by_account_id_accounts_id_fk"
+      FOREIGN KEY ("issued_by_account_id") REFERENCES "public"."accounts"("id") ON DELETE set null
+  );`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "student_absence_notices_student_stage_idx"
+    ON "student_absence_notices" ("student_id", "stage");`,
+];
+
 export async function ensureNeonSchemaReady(): Promise<void> {
   if (schemaVerifiedInIsolate) {
     return;
@@ -142,6 +161,7 @@ export async function ensureNeonSchemaReady(): Promise<void> {
       to_regclass('public.school_settings') AS settings_tbl,
       to_regclass('public.attendance_sessions') AS sessions_tbl,
       to_regclass('public.teacher_class_assignments') AS assignments_tbl,
+      to_regclass('public.student_absence_notices') AS notices_tbl,
       (SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'attendance_sessions' AND column_name = 'is_duty_cover' LIMIT 1) AS duty_col;`
   );
   const row = check.rows[0];
@@ -156,6 +176,11 @@ export async function ensureNeonSchemaReady(): Promise<void> {
         await queryRaw(assignSql);
       }
     }
+    if (!row?.notices_tbl) {
+      for (const noticeSql of STUDENT_ABSENCE_NOTICES_MIGRATIONS) {
+        await queryRaw(noticeSql);
+      }
+    }
     schemaVerifiedInIsolate = true;
     return;
   }
@@ -168,6 +193,9 @@ export async function ensureNeonSchemaReady(): Promise<void> {
   }
   for (const assignSql of TEACHER_ASSIGNMENTS_MIGRATIONS) {
     await queryRaw(assignSql);
+  }
+  for (const noticeSql of STUDENT_ABSENCE_NOTICES_MIGRATIONS) {
+    await queryRaw(noticeSql);
   }
   schemaVerifiedInIsolate = true;
 }

@@ -33,6 +33,7 @@ import {
   addStudentsToClass,
   createClassRecord,
   deleteClassRecord,
+  deleteStudentAbsenceNotice,
   deleteStudentRecord,
   getAnalyticsSummary,
   getAttendanceLogs,
@@ -40,6 +41,7 @@ import {
   getAuthorizedClasses,
   getClassStudentsWithStats,
   getDutyCoverSessions,
+  issueStudentAbsenceNotice,
   seedSampleSchoolData,
   submitAttendanceSession,
   updateAbsenceAlertThreshold,
@@ -761,6 +763,64 @@ export function createApiApp() {
       } catch (error: any) {
         return c.json(
           { error: error.message || 'تعذر تحديث عتبة التنبيه' },
+          500
+        );
+      }
+    }
+  );
+
+  // Student absence notices (3 / 10 / 25 / 32 days escalation tracking - Admin only)
+  app.post('/api/absence-notices', requireAuth, requireAdmin, async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const studentId = Number(body?.studentId);
+      const stage = String(body?.stage || '');
+      const absentDaysAtIssue =
+        body?.absentDaysAtIssue !== undefined
+          ? Number(body.absentDaysAtIssue)
+          : 0;
+      const notes = body?.notes ? String(body.notes) : '';
+
+      if (!Number.isInteger(studentId) || studentId <= 0 || !stage) {
+        return c.json(
+          { error: 'يرجى تحديد التلميذ ومرحلة الإشعار.' },
+          400
+        );
+      }
+
+      const saved = await issueStudentAbsenceNotice(
+        { studentId, stage, absentDaysAtIssue, notes },
+        c.get('account')
+      );
+      if (!saved) {
+        return c.json({ error: 'التلميذ غير موجود.' }, 404);
+      }
+      return c.json({ notice: saved }, 201);
+    } catch (error: any) {
+      const message = error?.message || 'تعذر توثيق الإشعار';
+      const status = message.includes('غير صالحة') ? 400 : 500;
+      return c.json({ error: message }, status);
+    }
+  });
+
+  app.delete(
+    '/api/absence-notices/:id',
+    requireAuth,
+    requireAdmin,
+    async (c) => {
+      try {
+        const noticeId = Number(c.req.param('id'));
+        if (!Number.isInteger(noticeId) || noticeId <= 0) {
+          return c.json({ error: 'معرّف الإشعار غير صالح.' }, 400);
+        }
+        const deleted = await deleteStudentAbsenceNotice(noticeId);
+        if (!deleted) {
+          return c.json({ error: 'سجل الإشعار غير موجود.' }, 404);
+        }
+        return c.json({ success: true });
+      } catch (error: any) {
+        return c.json(
+          { error: error.message || 'تعذر حذف سجل الإشعار' },
           500
         );
       }

@@ -1,5 +1,49 @@
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 
+export type IssuedAbsenceNoticeStage =
+  | 'notice_1'
+  | 'notice_2'
+  | 'formal_warning'
+  | 'strike_off';
+
+export type AbsenceEscalationStage =
+  | 'normal'
+  | 'monitoring'
+  | IssuedAbsenceNoticeStage;
+
+export interface IssuedAbsenceNoticeItem {
+  id: number;
+  studentId: number;
+  stage: IssuedAbsenceNoticeStage;
+  absentDaysAtIssue: number;
+  issuedByName: string;
+  notes: string;
+  issuedAt: string;
+}
+
+export interface StudentAbsenceAlertItem {
+  studentId: number;
+  studentName: string;
+  studentCode: string;
+  guardianName: string;
+  guardianPhone: string;
+  className: string;
+  classId: number;
+  gradeLevel: string;
+  absentDaysCount: number;
+  unexcusedCount: number;
+  excusedCount: number;
+  lateCount: number;
+  totalSessions: number;
+  lastUnexplainedDate: string;
+  absentDates: string[];
+  escalationStage: AbsenceEscalationStage;
+  nextStage: IssuedAbsenceNoticeStage | null;
+  daysToNextStage: number | null;
+  pendingAction: boolean;
+  issuedNotices: IssuedAbsenceNoticeItem[];
+}
+
 export interface AccountProfile {
   id: number;
   username: string;
@@ -54,7 +98,9 @@ export interface StudentItem {
     absent: number;
     late: number;
     excused: number;
+    absentDaysCount?: number;
   };
+  escalationStage?: AbsenceEscalationStage;
 }
 
 export interface AttendanceSessionInfo {
@@ -173,6 +219,16 @@ export interface AnalyticsSummary {
     alertLevel: 'critical' | 'exceeded' | 'approaching' | 'normal';
     excessCount: number;
   }>;
+  escalationSummary: {
+    notice1Count: number;
+    notice2Count: number;
+    formalWarningCount: number;
+    strikeOffCount: number;
+    monitoringCount: number;
+    activeAlertsCount: number;
+    pendingActionCount: number;
+  };
+  absenceAlerts: StudentAbsenceAlertItem[];
   recentSessions: Array<{
     id: number;
     classId: number;

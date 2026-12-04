@@ -35,3 +35,36 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-notice-sheet,
+  #printable-notice-sheet * {
+    visibility: visible;
+    color: #000000 !important;
+  }
+
+  #printable-notice-sheet {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    padding: 10mm 12mm;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+}

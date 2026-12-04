@@ -145,6 +145,31 @@ export const attendanceRecords = pgTable(
   ]
 );
 
+export const studentAbsenceNotices = pgTable(
+  'student_absence_notices',
+  {
+    id: serial('id').primaryKey(),
+    studentId: integer('student_id')
+      .references(() => students.id, { onDelete: 'cascade' })
+      .notNull(),
+    stage: text('stage').notNull(), // 'notice_1' | 'notice_2' | 'formal_warning' | 'strike_off'
+    absentDaysAtIssue: integer('absent_days_at_issue').notNull().default(0),
+    issuedByAccountId: integer('issued_by_account_id').references(
+      () => accounts.id,
+      { onDelete: 'set null' }
+    ),
+    issuedByName: text('issued_by_name').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    issuedAt: timestamp('issued_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('student_absence_notices_student_stage_idx').on(
+      table.studentId,
+      table.stage
+    ),
+  ]
+);
+
 export const accountsRelations = relations(accounts, ({ many }) => ({
   classes: many(classes),
   classAssignments: many(teacherClassAssignments),
@@ -180,7 +205,18 @@ export const studentsRelations = relations(students, ({ one, many }) => ({
     references: [classes.id],
   }),
   attendanceRecords: many(attendanceRecords),
+  absenceNotices: many(studentAbsenceNotices),
 }));
+
+export const studentAbsenceNoticesRelations = relations(
+  studentAbsenceNotices,
+  ({ one }) => ({
+    student: one(students, {
+      fields: [studentAbsenceNotices.studentId],
+      references: [students.id],
+    }),
+  })
+);
 
 export const attendanceSessionsRelations = relations(
   attendanceSessions,
