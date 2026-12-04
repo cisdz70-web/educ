@@ -55,8 +55,9 @@ export const PERIOD_OPTIONS = [
   '09:00 - 10:00',
   '10:15 - 11:15',
   '11:15 - 12:15',
-  '14:00 - 15:00',
-  '15:00 - 16:00',
+  '13:30 - 14:30',
+  '14:30 - 15:30',
+  '15:30 - 16:30',
 ];
 
 export const MIDDLE_SCHOOL_GRADES = [
@@ -67,18 +68,39 @@ export const MIDDLE_SCHOOL_GRADES = [
 ];
 
 export const MIDDLE_SCHOOL_SUBJECTS = [
-  'الرياضيات',
   'اللغة العربية',
-  'الفيزياء والتكنولوجيا',
-  'العلوم الطبيعية',
+  'الرياضيات',
   'اللغة الفرنسية',
   'اللغة الإنجليزية',
+  'العلوم الطبيعية',
+  'الفيزياء والتكنولوجيا',
   'التاريخ والجغرافيا',
   'التربية الإسلامية',
   'التربية المدنية',
   'الإعلام الآلي',
-  'التربية البدنية',
+  'التربية البدنية والرياضية',
+  'التربية التشكيلية',
+  'التربية الموسيقية',
+  'اللغة الأمازيغية',
 ];
+
+export function isWeekendDate(dateStr: string): boolean {
+  if (!dateStr) return false;
+  try {
+    const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+    return day === 5 || day === 6; // الجمعة (5) والسبت (6) عطلة أسبوعية
+  } catch {
+    return false;
+  }
+}
+
+export function getDefaultSchoolDate(): string {
+  const d = new Date();
+  while (d.getUTCDay() === 5 || d.getUTCDay() === 6) {
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return d.toISOString().slice(0, 10);
+}
 
 export function formatArabicDate(dateStr: string): string {
   if (!dateStr) return '';

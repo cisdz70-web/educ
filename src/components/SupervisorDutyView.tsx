@@ -34,6 +34,8 @@ import {
   apiRequest,
   formatArabicDate,
   getApiBaseUrl,
+  getDefaultSchoolDate,
+  isWeekendDate,
   MIDDLE_SCHOOL_GRADES,
   MIDDLE_SCHOOL_SUBJECTS,
   PERIOD_OPTIONS,
@@ -100,9 +102,7 @@ export function SupervisorDutyView({
   const [selectedClassId, setSelectedClassId] = useState<number | null>(
     classes[0]?.id ?? null
   );
-  const [date, setDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [date, setDate] = useState<string>(() => getDefaultSchoolDate());
   const [period, setPeriod] = useState<string>(PERIOD_OPTIONS[0]);
   const [absentTeacherName, setAbsentTeacherName] = useState<string>('');
   const [subject, setSubject] = useState<string>('');
@@ -129,7 +129,7 @@ export function SupervisorDutyView({
     useState<SupervisorAccountItem | null>(null);
   const [supFullName, setSupFullName] = useState('');
   const [supUsername, setSupUsername] = useState('');
-  const [supRoleTitle, setSupRoleTitle] = useState('مشرف مداومة');
+  const [supRoleTitle, setSupRoleTitle] = useState('مشرف تربية');
   const [supPassword, setSupPassword] = useState('');
   const [supIsActive, setSupIsActive] = useState(true);
   const [savingSup, setSavingSup] = useState(false);
@@ -353,7 +353,7 @@ export function SupervisorDutyView({
     setEditingSupervisor(null);
     setSupFullName('');
     setSupUsername('');
-    setSupRoleTitle('مشرف مداومة');
+    setSupRoleTitle('مشرف تربية');
     setSupPassword('');
     setSupIsActive(true);
     setSupError(null);
@@ -364,7 +364,7 @@ export function SupervisorDutyView({
     setEditingSupervisor(sup);
     setSupFullName(sup.fullName);
     setSupUsername(sup.username);
-    setSupRoleTitle(sup.subject || 'مشرف مداومة');
+    setSupRoleTitle(sup.subject || 'مشرف تربية');
     setSupPassword('');
     setSupIsActive(sup.isActive);
     setSupError(null);
@@ -400,7 +400,7 @@ export function SupervisorDutyView({
       setShowSupModal(false);
       await onDataUpdated();
     } catch (err: any) {
-      setSupError(err.message || 'تعذر حفظ حساب المشرف.');
+      setSupError(err.message || 'تعذر حفظ حساب مشرف التربية.');
     } finally {
       setSavingSup(false);
     }
@@ -414,7 +414,7 @@ export function SupervisorDutyView({
       });
       await onDataUpdated();
     } catch (err: any) {
-      setSupError(err.message || 'تعذر حذف حساب المشرف.');
+      setSupError(err.message || 'تعذر حذف حساب مشرف التربية.');
     }
   };
 
@@ -436,7 +436,7 @@ export function SupervisorDutyView({
   const buildSupervisorIntegrationSpec = () => {
     const baseUrl = resolvedApiBaseUrl;
     return [
-      `أضف دعم حسابات المشرفين (وضع المداومة) في تطبيق الهاتف المرتبط بهذا الخادم:`,
+      `أضف دعم حسابات مشرفي التربية (قسم المداومة) في تطبيق الهاتف المرتبط بهذا الخادم:`,
       `Base URL: ${baseUrl}`,
       ``,
       `1) تسجيل الدخول (يعيد role: "teacher" أو "supervisor"):`,
@@ -445,8 +445,8 @@ export function SupervisorDutyView({
       `Response: { "token": "...", "account": { "id", "username", "fullName", "role", "subject" } }`,
       `أرسل التوكن في كل الطلبات التالية داخل الهيدر: Authorization: Bearer <token>`,
       ``,
-      `2) عند تسجيل دخول المشرف (account.role === "supervisor"):`,
-      `- GET ${baseUrl}/api/classes -> يُرجع تلقائياً جميع أقسام المتوسطة ليختار المشرف أي قسم.`,
+      `2) عند تسجيل دخول مشرف التربية (account.role === "supervisor"):`,
+      `- GET ${baseUrl}/api/classes -> يُرجع تلقائياً جميع أقسام المتوسطة ليختار مشرف التربية أي قسم.`,
       `- GET ${baseUrl}/api/staff/teachers -> يُرجع قائمة الأساتذة لاختيار أو اقتراح الأستاذ الغائب: { "teachers": [{ "id", "fullName", "subject" }] }`,
       ``,
       `3) جلب تلاميذ القسم والحصة المختارة:`,
@@ -469,8 +469,8 @@ export function SupervisorDutyView({
             الوارد في قسم المداومة (من التطبيق والمنصة)
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            جميع أوراق المناداة المرسلة من المشرفين عبر التطبيق أو المنصة عند
-            غياب الأستاذ
+            جميع أوراق المناداة المرسلة من مشرفي التربية عبر التطبيق أو المنصة
+            عند غياب الأستاذ
           </p>
         </div>
 
@@ -487,7 +487,7 @@ export function SupervisorDutyView({
               type="text"
               value={dutySearch}
               onChange={(e) => setDutySearch(e.target.value)}
-              placeholder="بحث بالأستاذ الغائب أو المشرف أو القسم..."
+              placeholder="بحث بالأستاذ الغائب أو مشرف التربية أو القسم..."
               className="w-full pr-9 pl-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
             />
           </form>
@@ -531,7 +531,7 @@ export function SupervisorDutyView({
               <th className="py-3 px-4">التاريخ والحصة</th>
               <th className="py-3 px-4">القسم والمادة</th>
               <th className="py-3 px-4">الأستاذ الغائب</th>
-              <th className="py-3 px-4">المشرف المداوم</th>
+              <th className="py-3 px-4">مشرف التربية</th>
               <th className="py-3 px-4">حصيلة التلاميذ</th>
               <th className="py-3 px-4">ملاحظة</th>
               <th className="py-3 px-4 text-left">إجراء</th>
@@ -561,7 +561,7 @@ export function SupervisorDutyView({
                           onClick={() => setShowApiModal(true)}
                           className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
                         >
-                          ربط تطبيق المشرفين (API)
+                          ربط تطبيق مشرفي التربية (API)
                         </button>
                         <span className="text-slate-300" aria-hidden="true">
                           |
@@ -754,7 +754,7 @@ export function SupervisorDutyView({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              التاريخ
+              التاريخ (الأحد – الخميس)
             </label>
             <input
               type="date"
@@ -763,6 +763,11 @@ export function SupervisorDutyView({
               onChange={(e) => setDate(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
             />
+            {isWeekendDate(date) && (
+              <p className="mt-1 text-[11px] font-medium text-amber-700">
+                تنبيه: يوما الجمعة والسبت عطلة أسبوعية ولا توجد دراسة.
+              </p>
+            )}
           </div>
 
           <div>
@@ -787,21 +792,23 @@ export function SupervisorDutyView({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              المادة (اختياري)
+              المادة (مواد الطور المتوسط - اختياري)
             </label>
-            <input
-              type="text"
-              list="duty-subjects-list"
+            <select
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              placeholder="مثال: الرياضيات، اللغة العربية..."
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-            />
-            <datalist id="duty-subjects-list">
+            >
+              <option value="">— اختر المادة —</option>
+              {subject && !MIDDLE_SCHOOL_SUBJECTS.includes(subject) && (
+                <option value={subject}>{subject}</option>
+              )}
               {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
-                <option key={subj} value={subj} />
+                <option key={subj} value={subj}>
+                  {subj}
+                </option>
               ))}
-            </datalist>
+            </select>
           </div>
 
           <div>
@@ -812,7 +819,7 @@ export function SupervisorDutyView({
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="مثال: غياب مبرر، تكليف مشرف المداومة بالمناداة..."
+              placeholder="مثال: غياب مبرر، تكليف مشرف التربية بالمناداة..."
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
             />
           </div>
@@ -1010,7 +1017,7 @@ export function SupervisorDutyView({
 
       <div className="p-4 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div className="text-xs text-slate-600">
-          المشرف المداوم:{' '}
+          مشرف التربية:{' '}
           <strong className="text-slate-900">{account.fullName}</strong>
           {absentTeacherName.trim() && (
             <>
@@ -1045,12 +1052,12 @@ export function SupervisorDutyView({
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               {isAdmin
-                ? 'حسابات المشرفين وقسم المداومة (تطبيق الهاتف والمنصة)'
-                : 'وضع المداومة — تغطية غياب الأساتذة'}
+                ? 'حسابات مشرفي التربية وقسم المداومة (تطبيق الهاتف والمنصة)'
+                : 'قسم المداومة — تغطية غياب الأساتذة'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isAdmin
-                ? 'أنشئ حسابات المشرفين واربطها بتطبيق الهاتف تماماً مثل الأساتذة؛ جميع حصص المداومة المرسلة تصل مباشرة هنا.'
+                ? 'أنشئ حسابات مشرفي التربية واربطها بتطبيق الهاتف تماماً مثل الأساتذة؛ جميع حصص المداومة المرسلة تصل مباشرة هنا.'
                 : 'في حالة غياب الأستاذ، اختر أي قسم في المتوسطة واكتب اسم الأستاذ الغائب وسجّل حضور وغياب التلاميذ.'}
             </p>
           </div>
@@ -1064,7 +1071,7 @@ export function SupervisorDutyView({
               className="px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Code2 className="w-3.5 h-3.5" />
-              <span>ربط تطبيق المشرفين (API)</span>
+              <span>ربط تطبيق مشرفي التربية (API)</span>
             </button>
 
             <button
@@ -1073,7 +1080,7 @@ export function SupervisorDutyView({
               className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة مشرف</span>
+              <span>إضافة مشرف تربية</span>
             </button>
           </div>
         )}
@@ -1102,7 +1109,7 @@ export function SupervisorDutyView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            حسابات المشرفين ({supervisors.length})
+            حسابات مشرفي التربية ({supervisors.length})
           </button>
           <button
             type="button"
@@ -1151,13 +1158,13 @@ export function SupervisorDutyView({
                         className="py-12 text-center text-sm text-slate-500"
                       >
                         <div className="space-y-2">
-                          <p>لا توجد حسابات مشرفين مسجلة بعد.</p>
+                          <p>لا توجد حسابات مشرفي تربية مسجلة بعد.</p>
                           <button
                             type="button"
                             onClick={openCreateSupModal}
                             className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
                           >
-                            إنشاء أول حساب مشرف الآن
+                            إنشاء أول حساب مشرف تربية الآن
                           </button>
                         </div>
                       </td>
@@ -1175,7 +1182,7 @@ export function SupervisorDutyView({
                           {sup.username}
                         </td>
                         <td className="py-3.5 px-4 text-slate-700">
-                          {sup.subject || 'مشرف مداومة'}
+                          {sup.subject || 'مشرف تربية'}
                         </td>
                         <td className="py-3.5 px-4 text-xs font-semibold text-slate-800 tabular-nums">
                           {sup.dutySessionsCount}
@@ -1241,7 +1248,7 @@ export function SupervisorDutyView({
                 <h3 className="font-display text-base font-bold text-slate-900">
                   {editingSupervisor
                     ? `تعديل حساب ${editingSupervisor.fullName}`
-                    : 'إنشاء حساب مشرف جديد'}
+                    : 'إنشاء حساب مشرف تربية جديد'}
                 </h3>
               </div>
               <button
@@ -1262,14 +1269,14 @@ export function SupervisorDutyView({
             <form onSubmit={handleSaveSupervisor} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  الاسم الكامل للمشرف
+                  الاسم الكامل لمشرف التربية
                 </label>
                 <input
                   type="text"
                   required
                   value={supFullName}
                   onChange={(e) => setSupFullName(e.target.value)}
-                  placeholder="مثال: المشرف عبد القادر بن عمر"
+                  placeholder="مثال: مشرف التربية عبد القادر بن عمر"
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
@@ -1299,7 +1306,7 @@ export function SupervisorDutyView({
                   type="text"
                   value={supRoleTitle}
                   onChange={(e) => setSupRoleTitle(e.target.value)}
-                  placeholder="مشرف تربوي / مشرف مداومة"
+                  placeholder="مشرف تربية"
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
@@ -1330,7 +1337,7 @@ export function SupervisorDutyView({
                     onChange={(e) => setSupIsActive(e.target.checked)}
                     className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
                   />
-                  <span>الحساب مفعّل ويمكن للمشرف تسجيل الدخول</span>
+                  <span>الحساب مفعّل ويمكن لمشرف التربية تسجيل الدخول</span>
                 </label>
               )}
 
@@ -1363,7 +1370,7 @@ export function SupervisorDutyView({
               <div className="flex items-center gap-2">
                 <Code2 className="w-4 h-4 text-teal-700" />
                 <h3 className="font-display text-base font-bold text-slate-900">
-                  ربط تطبيق المشرفين بالمداومة عبر الـ API
+                  ربط تطبيق مشرفي التربية بقسم المداومة عبر الـ API
                 </h3>
               </div>
               <button
@@ -1376,8 +1383,8 @@ export function SupervisorDutyView({
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              يسجل المشرف دخوله من تطبيق الهاتف بنفس نقطة الدخول ثم تظهر له
-              جميع أقسام المتوسطة مع إمكانية كتابة اسم الأستاذ الغائب، وتصل
+              يسجل مشرف التربية دخوله من تطبيق الهاتف بنفس نقطة الدخول ثم تظهر
+              له جميع أقسام المتوسطة مع إمكانية كتابة اسم الأستاذ الغائب، وتصل
               الغيابات فوراً إلى <strong>قسم المداومة</strong> (مع إرسال الجلسة
               في{' '}
               <span dir="ltr" className="font-mono-num">
@@ -1425,7 +1432,7 @@ export function SupervisorDutyView({
                   POST /api/auth/login
                 </span>
                 <span className="text-slate-500 font-sans" dir="rtl">
-                  دخول المشرف (role: supervisor)
+                  دخول مشرف التربية (role: supervisor)
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -1433,7 +1440,7 @@ export function SupervisorDutyView({
                   GET /api/classes
                 </span>
                 <span className="text-slate-500 font-sans" dir="rtl">
-                  جلب جميع أقسام المتوسطة للمشرف
+                  جلب جميع أقسام المتوسطة لمشرف التربية
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -1481,7 +1488,7 @@ export function SupervisorDutyView({
                 {copiedPrompt ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>تم نسخ مواصفات ربط تطبيق المشرفين</span>
+                    <span>تم نسخ مواصفات ربط تطبيق مشرفي التربية</span>
                   </>
                 ) : (
                   <>

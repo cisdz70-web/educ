@@ -247,10 +247,11 @@ export function DashboardView({
           <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900">
-                منحنى الحضور خلال آخر 7 أيام
+                منحنى الحضور خلال أيام الدراسة (الأحد – الخميس)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                النسبة المئوية للحضور اليومي المسجلة من حصص الأساتذة
+                النسبة المئوية للحضور اليومي المسجلة (باستثناء عطلة الجمعة
+                والسبت)
               </p>
             </div>
             <div className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
@@ -259,7 +260,7 @@ export function DashboardView({
           </div>
 
           <div className="py-6 flex-1 flex flex-col justify-end">
-            <div className="grid grid-cols-7 gap-2 sm:gap-4 items-end h-52 pt-6">
+            <div className="grid grid-cols-5 gap-3 sm:gap-5 items-end h-52 pt-6">
               {trend7Days.map((day, idx) => {
                 const heightPct = day.rate !== null ? Math.max(day.rate, 8) : 6;
                 const isHovered = hoveredDayIndex === idx;
@@ -340,7 +341,7 @@ export function DashboardView({
                 الوارد من التطبيق والمداومة
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                آخر أوراق المناداة المرسلة من تطبيق الأساتذة والمشرفين
+                آخر أوراق المناداة المرسلة من تطبيق الأساتذة ومشرفي التربية
               </p>
             </div>
           </div>

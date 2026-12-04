@@ -420,7 +420,7 @@ export async function listSupervisorAccounts() {
     }));
   } catch (error) {
     console.error('Database query failed in listSupervisorAccounts:', error);
-    throw new Error('تعذر جلب قائمة حسابات المشرفين.', { cause: error });
+    throw new Error('تعذر جلب قائمة حسابات مشرفي التربية.', { cause: error });
   }
 }
 
@@ -441,7 +441,7 @@ export async function createSupervisorAccount(input: {
       };
     }
     if (cleanName.length < 2) {
-      return { error: 'يرجى إدخال الاسم الكامل للمشرف.' };
+      return { error: 'يرجى إدخال الاسم الكامل لمشرف التربية.' };
     }
     if (input.password.length < 4) {
       return { error: 'كلمة المرور يجب أن تكون 4 أحرف على الأقل.' };
@@ -463,7 +463,7 @@ export async function createSupervisorAccount(input: {
         username: cleanUsername,
         fullName: cleanName,
         role: 'supervisor',
-        subject: (input.subject || 'مشرف مداومة').trim(),
+        subject: (input.subject || 'مشرف تربية').trim(),
         passwordHash: await hashPassword(input.password),
         isActive: true,
       })
@@ -472,7 +472,7 @@ export async function createSupervisorAccount(input: {
     return { account: toPublicAccount(created) };
   } catch (error) {
     console.error('Database query failed in createSupervisorAccount:', error);
-    throw new Error('تعذر إنشاء حساب المشرف.', { cause: error });
+    throw new Error('تعذر إنشاء حساب مشرف التربية.', { cause: error });
   }
 }
 
@@ -527,7 +527,7 @@ export async function updateSupervisorAccount(
     return toPublicAccount(updated);
   } catch (error) {
     console.error('Database query failed in updateSupervisorAccount:', error);
-    throw new Error('تعذر تحديث بيانات المشرف.', { cause: error });
+    throw new Error('تعذر تحديث بيانات مشرف التربية.', { cause: error });
   }
 }
 
@@ -548,6 +548,6 @@ export async function deleteSupervisorAccount(supervisorId: number) {
     return true;
   } catch (error) {
     console.error('Database query failed in deleteSupervisorAccount:', error);
-    throw new Error('تعذر حذف حساب المشرف.', { cause: error });
+    throw new Error('تعذر حذف حساب مشرف التربية.', { cause: error });
   }
 }

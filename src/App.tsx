@@ -230,7 +230,7 @@ export default function App() {
       { title: string; subtitle: string }
     > = {
       duty: {
-        title: 'بوابة المداومة للمشرفين',
+        title: 'بوابة مشرف التربية — قسم المداومة',
         subtitle:
           'اختيار أي قسم في المتوسطة وتدوين اسم الأستاذ الغائب وتسجيل حضور وغياب التلاميذ',
       },
@@ -273,7 +273,7 @@ export default function App() {
             </nav>
 
             <div className="text-xs font-medium text-teal-700 whitespace-nowrap shrink-0">
-              وضع المداومة
+              مشرف التربية · المداومة
             </div>
           </div>
 
@@ -383,9 +383,9 @@ export default function App() {
               مرحباً، {account.fullName}
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              هذا الموقع مخصص لإدارة المتوسطة والمشرفين في حالة المداومة. لتسجيل
-              غيابات التلاميذ كأستاذ، يرجى تسجيل الدخول عبر تطبيق الأساتذة
-              المستقل المرتبط بهذه المنصة.
+              هذا الموقع مخصص لإدارة المتوسطة ومشرفي التربية في قسم المداومة.
+              لتسجيل غيابات التلاميذ كأستاذ، يرجى تسجيل الدخول عبر تطبيق
+              الأساتذة المستقل المرتبط بهذه المنصة.
             </p>
           </div>
           <div className="pt-2">
@@ -412,7 +412,7 @@ export default function App() {
     { id: 'logs', label: 'سجل الغيابات', icon: ClipboardList },
     { id: 'classes', label: 'الأقسام والتلاميذ', icon: Users },
     { id: 'teachers', label: 'الأساتذة', icon: KeyRound },
-    { id: 'supervisors', label: 'المشرفون والمداومة', icon: ShieldCheck },
+    { id: 'supervisors', label: 'مشرف التربية والمداومة', icon: ShieldCheck },
   ];
 
   const pageMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
@@ -433,9 +433,9 @@ export default function App() {
       subtitle: 'إنشاء حسابات الأساتذة ومشاركة رابط تطبيق الهاتف المستقل',
     },
     supervisors: {
-      title: 'المشرفون والمداومة',
+      title: 'مشرف التربية وقسم المداومة',
       subtitle:
-        'إدارة حسابات المشرفين وتسجيل حضور وغياب التلاميذ عند غياب الأستاذ',
+        'إدارة حسابات مشرفي التربية واستقبال حصص المداومة عند غياب الأستاذ',
     },
   };
 

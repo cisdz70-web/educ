@@ -899,15 +899,18 @@ export async function getAnalyticsSummary(
       (s) => s.date === todayDate
     ).length;
 
-    const dateSet = new Set<string>();
-    const baseDate = new Date(`${todayDate}T00:00:00Z`);
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(baseDate);
-      d.setUTCDate(baseDate.getUTCDate() - i);
-      dateSet.add(d.toISOString().slice(0, 10));
+    const schoolDates: string[] = [];
+    const cursor = new Date(`${todayDate}T00:00:00Z`);
+    while (schoolDates.length < 5) {
+      const dayOfWeek = cursor.getUTCDay();
+      if (dayOfWeek !== 5 && dayOfWeek !== 6) {
+        schoolDates.push(cursor.toISOString().slice(0, 10));
+      }
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
+    schoolDates.reverse();
 
-    const trend7Days = Array.from(dateSet).map((dateStr) => {
+    const trend7Days = schoolDates.map((dateStr) => {
       const dayRecs = allRecords.filter((r) => r.date === dateStr);
       const present = dayRecs.filter((r) => r.status === 'present').length;
       const absent = dayRecs.filter((r) => r.status === 'absent').length;
@@ -1175,13 +1178,16 @@ export async function seedSampleSchoolData(adminAccount: PublicAccount) {
       },
     ];
 
-    const today = new Date();
+    const cursor = new Date();
     const dates: string[] = [];
-    for (let i = 4; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      dates.push(d.toISOString().slice(0, 10));
+    while (dates.length < 5) {
+      const dayOfWeek = cursor.getUTCDay();
+      if (dayOfWeek !== 5 && dayOfWeek !== 6) {
+        dates.push(cursor.toISOString().slice(0, 10));
+      }
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
+    dates.reverse();
 
     for (let cIdx = 0; cIdx < sampleClasses.length; cIdx++) {
       const cls = sampleClasses[cIdx];

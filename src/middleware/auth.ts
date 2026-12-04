@@ -103,7 +103,7 @@ export const requireSupervisorOrAdmin: MiddlewareHandler<AppEnv> = async (
     (account.role !== 'admin' && account.role !== 'supervisor')
   ) {
     return c.json(
-      { error: 'هذه العملية متاحة لحساب الإدارة أو المشرفين فقط.' },
+      { error: 'هذه العملية متاحة لحساب الإدارة أو مشرفي التربية فقط.' },
       403
     );
   }

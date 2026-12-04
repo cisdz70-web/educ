@@ -279,7 +279,7 @@ export function TeachersView({
       {/* Create / Edit Teacher Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-teal-700" />
@@ -336,23 +336,44 @@ export function TeachersView({
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  المادة الدراسية
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    المادة الدراسية (مواد الطور المتوسط)
+                  </label>
+                  {subject && (
+                    <span className="text-[11px] font-semibold text-teal-700">
+                      المختارة: {subject}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {MIDDLE_SCHOOL_SUBJECTS.map((subj) => {
+                    const isSelected = subject.trim() === subj;
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => setSubject(subj)}
+                        className={`px-2.5 py-2 text-xs font-medium rounded-lg border text-right transition-colors cursor-pointer truncate ${
+                          isSelected
+                            ? 'bg-teal-700 text-white border-teal-700 font-semibold'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                        title={subj}
+                      >
+                        {subj}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   type="text"
-                  list="middle-school-teacher-subjects"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="مثال: الرياضيات، الفيزياء والتكنولوجيا..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  placeholder="أو اكتب اسم المادة يدوياً..."
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
-                <datalist id="middle-school-teacher-subjects">
-                  {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
-                    <option key={subj} value={subj} />
-                  ))}
-                </datalist>
               </div>
 
               <div>

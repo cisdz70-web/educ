@@ -308,7 +308,7 @@ export function createApiApp() {
       return c.json({ supervisors });
     } catch (error: any) {
       return c.json(
-        { error: error.message || 'تعذر جلب حسابات المشرفين' },
+        { error: error.message || 'تعذر جلب حسابات مشرفي التربية' },
         500
       );
     }
@@ -321,7 +321,8 @@ export function createApiApp() {
       if (!username || !fullName || !password) {
         return c.json(
           {
-            error: 'يرجى إدخال اسم المستخدم والاسم الكامل وكلمة المرور للمشرف.',
+            error:
+              'يرجى إدخال اسم المستخدم والاسم الكامل وكلمة المرور لمشرف التربية.',
           },
           400
         );
@@ -338,7 +339,7 @@ export function createApiApp() {
       return c.json({ supervisor: result.account }, 201);
     } catch (error: any) {
       return c.json(
-        { error: error.message || 'تعذر إنشاء حساب المشرف' },
+        { error: error.message || 'تعذر إنشاء حساب مشرف التربية' },
         500
       );
     }
@@ -348,17 +349,17 @@ export function createApiApp() {
     try {
       const supervisorId = Number(c.req.param('id'));
       if (!Number.isInteger(supervisorId) || supervisorId <= 0) {
-        return c.json({ error: 'معرّف المشرف غير صالح.' }, 400);
+        return c.json({ error: 'معرّف مشرف التربية غير صالح.' }, 400);
       }
       const body = await c.req.json().catch(() => ({}));
       const updated = await updateSupervisorAccount(supervisorId, body || {});
       if (!updated) {
-        return c.json({ error: 'حساب المشرف غير موجود.' }, 404);
+        return c.json({ error: 'حساب مشرف التربية غير موجود.' }, 404);
       }
       return c.json({ supervisor: updated });
     } catch (error: any) {
       return c.json(
-        { error: error.message || 'تعذر تحديث حساب المشرف' },
+        { error: error.message || 'تعذر تحديث حساب مشرف التربية' },
         500
       );
     }
@@ -368,16 +369,16 @@ export function createApiApp() {
     try {
       const supervisorId = Number(c.req.param('id'));
       if (!Number.isInteger(supervisorId) || supervisorId <= 0) {
-        return c.json({ error: 'معرّف المشرف غير صالح.' }, 400);
+        return c.json({ error: 'معرّف مشرف التربية غير صالح.' }, 400);
       }
       const deleted = await deleteSupervisorAccount(supervisorId);
       if (!deleted) {
-        return c.json({ error: 'حساب المشرف غير موجود.' }, 404);
+        return c.json({ error: 'حساب مشرف التربية غير موجود.' }, 404);
       }
       return c.json({ success: true });
     } catch (error: any) {
       return c.json(
-        { error: error.message || 'تعذر حذف حساب المشرف' },
+        { error: error.message || 'تعذر حذف حساب مشرف التربية' },
         500
       );
     }

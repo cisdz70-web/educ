@@ -106,7 +106,7 @@ export function ClassesView({
     setEditingClass(null);
     setClsName('');
     setClsGrade(MIDDLE_SCHOOL_GRADES[0]);
-    setClsSubject('');
+    setClsSubject(MIDDLE_SCHOOL_SUBJECTS[0]);
     setClsRoom('');
     setClsTeacherAccountId(teachers[0]?.id ? String(teachers[0].id) : '');
     setShowClassModal(true);
@@ -563,20 +563,22 @@ export function ClassesView({
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     المادة
                   </label>
-                  <input
-                    type="text"
+                  <select
                     required
-                    list="middle-school-subjects"
                     value={clsSubject}
                     onChange={(e) => setClsSubject(e.target.value)}
-                    placeholder="الرياضيات"
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
-                  />
-                  <datalist id="middle-school-subjects">
+                  >
+                    {clsSubject &&
+                      !MIDDLE_SCHOOL_SUBJECTS.includes(clsSubject) && (
+                        <option value={clsSubject}>{clsSubject}</option>
+                      )}
                     {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
-                      <option key={subj} value={subj} />
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
                     ))}
-                  </datalist>
+                  </select>
                 </div>
               </div>
 
