@@ -92,35 +92,64 @@ async function importHmacKey(
   );
 }
 
-function getEnvValue(
+function stripOuterQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+async function resolveEnvValue(
   env: WorkerDbEnv | undefined,
   key: keyof WorkerDbEnv
-): string {
+): Promise<string> {
   const fromBinding = env?.[key];
-  if (typeof fromBinding === 'string' && fromBinding.trim()) {
-    return fromBinding.trim();
+  if (typeof fromBinding === 'string') {
+    const cleaned = stripOuterQuotes(fromBinding);
+    if (cleaned) return cleaned;
+  } else if (
+    fromBinding &&
+    typeof fromBinding === 'object' &&
+    'get' in fromBinding &&
+    typeof fromBinding.get === 'function'
+  ) {
+    try {
+      const secret = await fromBinding.get();
+      if (typeof secret === 'string') {
+        const cleaned = stripOuterQuotes(secret);
+        if (cleaned) return cleaned;
+      }
+    } catch {
+      // Fall through to process.env
+    }
   }
   if (typeof process !== 'undefined' && process.env) {
     const fromProcess = process.env[key];
-    if (typeof fromProcess === 'string' && fromProcess.trim()) {
-      return fromProcess.trim();
+    if (typeof fromProcess === 'string') {
+      const cleaned = stripOuterQuotes(fromProcess);
+      if (cleaned) return cleaned;
     }
   }
   return '';
 }
 
 async function deriveSessionKey(env?: WorkerDbEnv): Promise<CryptoKey> {
-  const configured = getEnvValue(env, 'SESSION_SECRET');
+  const configured = await resolveEnvValue(env, 'SESSION_SECRET');
   if (configured && configured.length >= 16) {
     return importHmacKey(textEncoder.encode(configured), ['sign', 'verify']);
   }
 
   const secretMaterial =
-    getEnvValue(env, 'NEON_PASSWORD') ||
-    getEnvValue(env, 'DATABASE_URL') ||
+    (await resolveEnvValue(env, 'NEON_PASSWORD')) ||
+    (await resolveEnvValue(env, 'DATABASE_URL')) ||
     env?.HYPERDRIVE?.connectionString?.trim() ||
-    getEnvValue(env, 'ADMIN_PASSCODE') ||
-    getEnvValue(env, 'SQL_PASSWORD');
+    (await resolveEnvValue(env, 'ADMIN_PASSCODE')) ||
+    (await resolveEnvValue(env, 'SQL_PASSWORD'));
 
   if (secretMaterial) {
     const materialKey = await importHmacKey(

@@ -8,7 +8,7 @@ import {
   type WorkerBindings,
 } from '../middleware/auth.ts';
 import { signSessionToken } from '../lib/auth-crypto.ts';
-import { runWithWorkerDb } from '../db/index.ts';
+import { redactConnectionStrings, runWithWorkerDb } from '../db/index.ts';
 import { ensureNeonSchemaReady } from '../db/bootstrap-schema.ts';
 import {
   authenticateWithCredentials,
@@ -69,9 +69,10 @@ export function createApiApp() {
 
   // CORS for external Teacher mobile apps and decoupled frontends
   app.use('/api/*', async (c, next) => {
+    const rawAllowedOrigins = c.env?.ALLOWED_ORIGINS;
     const allowedOrigin = resolveCorsOrigin(
       c.req.header('origin'),
-      c.env?.ALLOWED_ORIGINS ??
+      (typeof rawAllowedOrigins === 'string' ? rawAllowedOrigins : undefined) ??
         (typeof process !== 'undefined' ? process.env?.ALLOWED_ORIGINS : undefined)
     );
     c.header('Access-Control-Allow-Origin', allowedOrigin);
@@ -107,15 +108,12 @@ export function createApiApp() {
         await next();
       });
     } catch (error: any) {
-      console.error('Database initialization error:', error);
-      return c.json(
-        {
-          error:
-            error?.message ||
-            'تعذر الاتصال بقاعدة بيانات Neon، يرجى التحقق من إعدادات الربط.',
-        },
-        503
+      const safeMessage = redactConnectionStrings(
+        error?.message ||
+          'تعذر الاتصال بقاعدة بيانات Neon، يرجى التحقق من إعدادات الربط.'
       );
+      console.error('Database initialization error:', safeMessage);
+      return c.json({ error: safeMessage }, 503);
     }
   });
 

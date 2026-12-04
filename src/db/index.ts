@@ -10,20 +10,22 @@ import * as schema from './schema.ts';
 
 export type AppDatabase = NodePgDatabase<typeof schema>;
 
+export type SecretOrString = string | { get(): Promise<string> };
+
 export interface WorkerDbEnv {
   HYPERDRIVE?: { connectionString: string };
-  DATABASE_URL?: string;
-  NEON_HOST?: string;
-  NEON_DB_NAME?: string;
-  NEON_USER?: string;
-  NEON_PASSWORD?: string;
-  SQL_HOST?: string;
-  SQL_USER?: string;
-  SQL_PASSWORD?: string;
-  SQL_DB_NAME?: string;
-  ADMIN_PASSCODE?: string;
-  SESSION_SECRET?: string;
-  ALLOWED_ORIGINS?: string;
+  DATABASE_URL?: SecretOrString;
+  NEON_HOST?: SecretOrString;
+  NEON_DB_NAME?: SecretOrString;
+  NEON_USER?: SecretOrString;
+  NEON_PASSWORD?: SecretOrString;
+  SQL_HOST?: SecretOrString;
+  SQL_USER?: SecretOrString;
+  SQL_PASSWORD?: SecretOrString;
+  SQL_DB_NAME?: SecretOrString;
+  ADMIN_PASSCODE?: SecretOrString;
+  SESSION_SECRET?: SecretOrString;
+  ALLOWED_ORIGINS?: SecretOrString;
 }
 
 interface RequestDbContext {
@@ -40,17 +42,73 @@ declare global {
   var _postgresMode: 'neon' | 'cloudsql' | undefined;
 }
 
+function stripOuterQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function readProcessEnv(key: string): string {
   if (typeof process === 'undefined' || !process.env) return '';
-  return (process.env[key] || '').trim();
+  const raw = process.env[key];
+  return typeof raw === 'string' ? stripOuterQuotes(raw) : '';
+}
+
+function readSyncBinding(env: WorkerDbEnv | undefined, key: keyof WorkerDbEnv): string {
+  const val = env?.[key];
+  if (typeof val === 'string') {
+    const cleaned = stripOuterQuotes(val);
+    if (cleaned) return cleaned;
+  }
+  return readProcessEnv(key);
+}
+
+async function resolveEnvValue(
+  env: WorkerDbEnv | undefined,
+  key: keyof WorkerDbEnv
+): Promise<string> {
+  const val = env?.[key];
+  if (typeof val === 'string') {
+    const cleaned = stripOuterQuotes(val);
+    if (cleaned) return cleaned;
+  } else if (
+    val &&
+    typeof val === 'object' &&
+    'get' in val &&
+    typeof val.get === 'function'
+  ) {
+    try {
+      const secret = await val.get();
+      if (typeof secret === 'string') {
+        const cleaned = stripOuterQuotes(secret);
+        if (cleaned) return cleaned;
+      }
+    } catch {
+      // Fall through to process.env if Secrets Store lookup fails
+    }
+  }
+  return readProcessEnv(key);
+}
+
+export function redactConnectionStrings(message: string): string {
+  return message.replace(
+    /postgres(?:ql)?:\/\/[^\s'"`]+/gi,
+    'postgresql://[REDACTED]'
+  );
 }
 
 export function isNeonConfigured(env?: WorkerDbEnv): boolean {
-  const host = (env?.NEON_HOST || readProcessEnv('NEON_HOST')).trim();
-  const user = (env?.NEON_USER || readProcessEnv('NEON_USER')).trim();
-  const password = (env?.NEON_PASSWORD || readProcessEnv('NEON_PASSWORD')).trim();
-  const database = (env?.NEON_DB_NAME || readProcessEnv('NEON_DB_NAME')).trim();
-  const dbUrl = (env?.DATABASE_URL || readProcessEnv('DATABASE_URL')).trim();
+  const host = readSyncBinding(env, 'NEON_HOST');
+  const user = readSyncBinding(env, 'NEON_USER');
+  const password = readSyncBinding(env, 'NEON_PASSWORD');
+  const database = readSyncBinding(env, 'NEON_DB_NAME');
+  const dbUrl = readSyncBinding(env, 'DATABASE_URL');
   const hyperdrive = env?.HYPERDRIVE?.connectionString?.trim();
 
   return Boolean(
@@ -59,11 +117,12 @@ export function isNeonConfigured(env?: WorkerDbEnv): boolean {
 }
 
 export const createPool = () => {
+  const databaseUrl = readProcessEnv('DATABASE_URL');
   const host = readProcessEnv('NEON_HOST');
   const user = readProcessEnv('NEON_USER');
   const password = readProcessEnv('NEON_PASSWORD');
   const database = readProcessEnv('NEON_DB_NAME');
-  const useNeon = Boolean(host && user && password && database);
+  const useNeon = Boolean(databaseUrl || (host && user && password && database));
   const desiredMode = useNeon ? 'neon' : 'cloudsql';
 
   if (!global._postgresPool || global._postgresMode !== desiredMode) {
@@ -71,30 +130,40 @@ export const createPool = () => {
       void global._postgresPool.end().catch(() => undefined);
     }
 
-    global._postgresPool = useNeon
+    global._postgresPool = databaseUrl
       ? new PgPool({
-          host,
-          user,
-          password,
-          database,
-          port: 5432,
+          connectionString: databaseUrl,
           ssl: { rejectUnauthorized: true },
           max: 10,
           connectionTimeoutMillis: 15000,
         })
-      : new PgPool({
-          host: readProcessEnv('SQL_HOST'),
-          user: readProcessEnv('SQL_USER'),
-          password: readProcessEnv('SQL_PASSWORD'),
-          database: readProcessEnv('SQL_DB_NAME'),
-          max: 10,
-          connectionTimeoutMillis: 15000,
-        });
+      : useNeon
+        ? new PgPool({
+            host,
+            user,
+            password,
+            database,
+            port: 5432,
+            ssl: { rejectUnauthorized: true },
+            max: 10,
+            connectionTimeoutMillis: 15000,
+          })
+        : new PgPool({
+            host: readProcessEnv('SQL_HOST'),
+            user: readProcessEnv('SQL_USER'),
+            password: readProcessEnv('SQL_PASSWORD'),
+            database: readProcessEnv('SQL_DB_NAME'),
+            max: 10,
+            connectionTimeoutMillis: 15000,
+          });
 
     global._postgresMode = desiredMode;
 
     global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
+      console.error(
+        'Unexpected error on idle SQL pool client:',
+        redactConnectionStrings(err?.message || 'Unknown SQL pool error')
+      );
     });
   }
   return global._postgresPool;
@@ -146,9 +215,7 @@ export async function runWithWorkerDb<T>(
   env: WorkerDbEnv,
   fn: () => Promise<T>
 ): Promise<T> {
-  const adminPasscode = (
-    env.ADMIN_PASSCODE ?? readProcessEnv('ADMIN_PASSCODE')
-  ).trim();
+  const adminPasscode = await resolveEnvValue(env, 'ADMIN_PASSCODE');
 
   // 1. Cloudflare Hyperdrive binding (recommended for Cloudflare Workers + Neon)
   const hyperdriveUrl = env.HYPERDRIVE?.connectionString?.trim();
@@ -177,17 +244,16 @@ export async function runWithWorkerDb<T>(
   }
 
   // 2. Direct Neon Serverless driver over WebSocket/HTTPS (Cloudflare Workers without Hyperdrive)
-  const neonHost = (env.NEON_HOST || readProcessEnv('NEON_HOST')).trim();
-  const neonUser = (env.NEON_USER || readProcessEnv('NEON_USER')).trim();
-  const neonPassword = (
-    env.NEON_PASSWORD || readProcessEnv('NEON_PASSWORD')
-  ).trim();
-  const neonDbName = (env.NEON_DB_NAME || readProcessEnv('NEON_DB_NAME')).trim();
-  const databaseUrl = (
-    env.DATABASE_URL || readProcessEnv('DATABASE_URL')
-  ).trim();
+  const [neonHost, neonUser, neonPassword, neonDbName, databaseUrl] =
+    await Promise.all([
+      resolveEnvValue(env, 'NEON_HOST'),
+      resolveEnvValue(env, 'NEON_USER'),
+      resolveEnvValue(env, 'NEON_PASSWORD'),
+      resolveEnvValue(env, 'NEON_DB_NAME'),
+      resolveEnvValue(env, 'DATABASE_URL'),
+    ]);
 
-  if ((neonHost && neonUser && neonPassword && neonDbName) || databaseUrl) {
+  if (databaseUrl || (neonHost && neonUser && neonPassword && neonDbName)) {
     const requestPool = databaseUrl
       ? new NeonPool({ connectionString: databaseUrl })
       : new NeonPool({
