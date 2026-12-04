@@ -143,18 +143,18 @@ export function DashboardView({
   // Official Notice Letterhead Fields (persisted locally for convenience)
   const [docWilaya, setDocWilaya] = useState<string>(() =>
     typeof window !== 'undefined'
-      ? localStorage.getItem('hader_doc_wilaya') || ''
-      : ''
+      ? localStorage.getItem('hader_doc_wilaya') ?? 'قسنطينة'
+      : 'قسنطينة'
   );
   const [docSchoolName, setDocSchoolName] = useState<string>(() =>
     typeof window !== 'undefined'
-      ? localStorage.getItem('hader_doc_school') || ''
-      : ''
+      ? localStorage.getItem('hader_doc_school') ?? 'بن لحرش عمار'
+      : 'بن لحرش عمار'
   );
   const [docCity, setDocCity] = useState<string>(() =>
     typeof window !== 'undefined'
-      ? localStorage.getItem('hader_doc_city') || ''
-      : ''
+      ? localStorage.getItem('hader_doc_city') ?? 'ابن باديس'
+      : 'ابن باديس'
   );
   const [docRefNumber, setDocRefNumber] = useState('');
   const [docBirthDate, setDocBirthDate] = useState('');
@@ -1279,7 +1279,7 @@ export function DashboardView({
                     setDocWilaya(e.target.value);
                     localStorage.setItem('hader_doc_wilaya', e.target.value);
                   }}
-                  placeholder="مثال: تبسة"
+                  placeholder="مثال: قسنطينة"
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
                 />
               </div>
@@ -1294,7 +1294,7 @@ export function DashboardView({
                     setDocSchoolName(e.target.value);
                     localStorage.setItem('hader_doc_school', e.target.value);
                   }}
-                  placeholder="اسم المتوسطة"
+                  placeholder="مثال: بن لحرش عمار"
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
                 />
               </div>
@@ -1309,7 +1309,7 @@ export function DashboardView({
                     setDocCity(e.target.value);
                     localStorage.setItem('hader_doc_city', e.target.value);
                   }}
-                  placeholder="مثال: تبسة"
+                  placeholder="مثال: ابن باديس"
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
                 />
               </div>
