@@ -2,9 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarClock,
-  Check,
-  Code2,
-  Copy,
   DoorOpen,
   Edit3,
   Eye,
@@ -27,7 +24,6 @@ import type {
 import {
   apiRequest,
   formatArabicDate,
-  getApiBaseUrl,
   getDefaultSchoolDate,
   isWeekendDate,
   MIDDLE_SCHOOL_SUBJECTS,
@@ -71,9 +67,6 @@ export function TeachersView({
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showApiModal, setShowApiModal] = useState(false);
-  const [copiedBaseUrl, setCopiedBaseUrl] = useState(false);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   // Weekly Timetable State
   const [allSchedules, setAllSchedules] = useState<TeacherScheduleSlotItem[]>(
@@ -484,49 +477,6 @@ export function TeachersView({
     }
   };
 
-  const resolvedApiBaseUrl = getApiBaseUrl() || window.location.origin;
-
-  const buildAiStudioIntegrationSpec = () => {
-    const baseUrl = resolvedApiBaseUrl;
-    return [
-      `اربط تطبيق الأساتذة بهذا الخادم المركزي لقاعدة البيانات مع مزامنة التوقيت الأسبوعي وتعويض الحصص:`,
-      `Base URL: ${baseUrl}`,
-      ``,
-      `1) تسجيل دخول الأستاذ:`,
-      `POST ${baseUrl}/api/auth/login`,
-      `Body JSON: { "username": "...", "password": "..." }`,
-      `Response: { "token": "...", "account": { "id", "username", "fullName", "role", "subject" } }`,
-      `أرسل التوكن في كل الطلبات التالية داخل الهيدر: Authorization: Bearer <token>`,
-      ``,
-      `2) مطابقة توقيت الهاتف مع الحصة الحالية للأستاذ (القسم + الحجرة + التعويض إن وجد):`,
-      `أرسل تاريخ ووقت الهاتف المحلي YYYY-MM-DD و HH:MM:`,
-      `GET ${baseUrl}/api/teacher/active-slot?date=YYYY-MM-DD&time=HH:MM`,
-      `Response: {`,
-      `  "timeStatus": "in_period | break | before_hours | after_hours | weekend",`,
-      `  "matchedPeriod": "08:00 - 09:00",`,
-      `  "nextPeriod": "09:00 - 10:00",`,
-      `  "activeSlot": { "classId", "className", "gradeLevel", "room", "subject", "period", "isSubstitution", "reasonType", "absentTeacherName", "sessionSubmitted" } | null,`,
-      `  "todaySlots": [ ... ]`,
-      `}`,
-      ``,
-      `3) جلب التوقيت الأسبوعي الكامل للأستاذ:`,
-      `GET ${baseUrl}/api/teacher/schedule -> { "slots": [...], "substitutions": [...] }`,
-      ``,
-      `4) جلب حصص الفراغ والحصص المبرمجة للأقسام (لاختيار تعويض غياب أستاذ آخر أو حصة فراغ في توقيت القسم):`,
-      `GET ${baseUrl}/api/schedule/free-slots?date=YYYY-MM-DD`,
-      ``,
-      `5) تسجيل تعويض حصة من الهاتف:`,
-      `POST ${baseUrl}/api/substitutions`,
-      `Body JSON (حصة فراغ): { "classId": 1, "date": "YYYY-MM-DD", "period": "10:15 - 11:15", "room": "قاعة 03", "reasonType": "free_slot", "originalDate": "YYYY-MM-DD", "originalPeriod": "08:00 - 09:00", "notes": "..." }`,
-      `Body JSON (غياب أستاذ آخر): { "classId": 1, "date": "YYYY-MM-DD", "period": "09:00 - 10:00", "room": "قاعة 03", "reasonType": "absent_teacher", "absentTeacherName": "الأستاذ الغائب", "notes": "..." }`,
-      ``,
-      `6) جلب تلاميذ الحصة وحفظ ورقة الغياب:`,
-      `GET ${baseUrl}/api/attendance/session?classId=<id>&date=YYYY-MM-DD&period=08:00%20-%2009:00`,
-      `POST ${baseUrl}/api/attendance/session`,
-      `Body JSON: { "classId": 1, "date": "YYYY-MM-DD", "period": "08:00 - 09:00", "subject": "...", "notes": "", "entries": [{ "studentId": 1, "status": "absent" }, { "studentId": 2, "status": "late" }] }`,
-    ].join('\n');
-  };
-
   return (
     <div className="space-y-5">
       {/* Header Banner */}
@@ -548,15 +498,6 @@ export function TeachersView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowApiModal(true)}
-            className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>ربط تطبيق الأساتذة (API)</span>
-          </button>
-
           <button
             type="button"
             onClick={openCreateModal}
@@ -1829,159 +1770,6 @@ export function TeachersView({
         </div>
       )}
 
-      {/* External Mobile App API Connection Modal */}
-      {showApiModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl animate-modal-in">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Code2 className="w-4 h-4 text-teal-700" />
-                <h3 className="font-display text-base font-bold text-slate-900">
-                  ربط تطبيق هاتف الأساتذة والتوقيت الأسبوعي (API)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              تُرسل جميع طلبات تطبيق الهاتف بالجلسة{' '}
-              <span dir="ltr" className="font-mono-num">
-                Authorization: Bearer &lt;token&gt;
-              </span>{' '}
-              لتحديد القسم والحجرة المتطابقة تلقائياً مع ساعة الهاتف والتوقيت
-              الأسبوعي، بما في ذلك حصص التعويض.
-            </p>
-
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-700">
-                الرابط الأساسي للخادم (Base URL)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  dir="ltr"
-                  value={resolvedApiBaseUrl}
-                  className="flex-1 h-9 px-3 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-left"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(resolvedApiBaseUrl);
-                      setCopiedBaseUrl(true);
-                      setTimeout(() => setCopiedBaseUrl(false), 2000);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
-                >
-                  {copiedBaseUrl ? 'تم النسخ' : 'نسخ'}
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs font-mono-num"
-              dir="ltr"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  POST /api/auth/login
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  تسجيل دخول الأستاذ والحصول على token
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  GET /api/teacher/active-slot
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  مطابقة وقت الهاتف بالحصة والقسم والحجرة
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-800 font-semibold">
-                  GET /api/teacher/schedule
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  التوقيت الأسبوعي الكامل للأستاذ
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-800 font-semibold">
-                  GET /api/schedule/free-slots
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  حصص الفراغ وحصص الأساتذة المتاحة للتعويض
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  POST /api/substitutions
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  تسجيل تعويض حصة (غياب أستاذ أو حصة فراغ)
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  POST /api/attendance/session
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  إرسال وحفظ الغيابات في القاعدة
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      buildAiStudioIntegrationSpec()
-                    );
-                    setCopiedPrompt(true);
-                    setTimeout(() => setCopiedPrompt(false), 2500);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="h-10 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer flex items-center gap-1.5 active:scale-[0.985]"
-              >
-                {copiedPrompt ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>تم نسخ مواصفات الربط كاملة</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>نسخ مواصفات الربط لمشروع AI Studio</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="h-10 px-5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

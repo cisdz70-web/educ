@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  Code2,
-  Copy,
   Edit3,
   Eye,
   EyeOff,
@@ -35,7 +32,6 @@ import type {
 import {
   apiRequest,
   formatArabicDate,
-  getApiBaseUrl,
   getDefaultSchoolDate,
   isWeekendDate,
   MIDDLE_SCHOOL_GRADES,
@@ -130,10 +126,6 @@ export function SupervisorDutyView({
   const [confirmDeleteSupId, setConfirmDeleteSupId] = useState<number | null>(
     null
   );
-
-  const [showApiModal, setShowApiModal] = useState(false);
-  const [copiedBaseUrl, setCopiedBaseUrl] = useState(false);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   useEffect(() => {
     if (
@@ -431,36 +423,6 @@ export function SupervisorDutyView({
     return Array.from(names);
   }, [teachers, classes]);
 
-  const resolvedApiBaseUrl = getApiBaseUrl() || window.location.origin;
-
-  const buildSupervisorIntegrationSpec = () => {
-    const baseUrl = resolvedApiBaseUrl;
-    return [
-      `أضف دعم حسابات مشرفي التربية (قسم المداومة) في تطبيق الهاتف المرتبط بهذا الخادم:`,
-      `Base URL: ${baseUrl}`,
-      ``,
-      `1) تسجيل الدخول (يعيد role: "teacher" أو "supervisor"):`,
-      `POST ${baseUrl}/api/auth/login`,
-      `Body JSON: { "username": "...", "password": "..." }`,
-      `Response: { "token": "...", "account": { "id", "username", "fullName", "role", "subject" } }`,
-      `أرسل التوكن في كل الطلبات التالية داخل الهيدر: Authorization: Bearer <token>`,
-      ``,
-      `2) عند تسجيل دخول مشرف التربية (account.role === "supervisor"):`,
-      `- GET ${baseUrl}/api/classes -> يُرجع تلقائياً جميع أقسام المتوسطة ليختار مشرف التربية أي قسم.`,
-      `- GET ${baseUrl}/api/staff/teachers -> يُرجع قائمة الأساتذة لاختيار أو اقتراح الأستاذ الغائب: { "teachers": [{ "id", "fullName", "subject" }] }`,
-      ``,
-      `3) جلب تلاميذ القسم والحصة المختارة (تظهر نتيجة التبرير المعتمدة من لوحة التحكم في status: "excused" و justification و isJustified):`,
-      `GET ${baseUrl}/api/attendance/session?classId=<id>&date=YYYY-MM-DD&period=08:00%20-%2009:00`,
-      ``,
-      `4) إرسال وحفظ ورقة المداومة (يكتفي مشرف التربية بتحديد الغائب absent أو المتأخر late فقط، وكل تلميذ غير محدد يُسجّل تلقائياً كحاضر present، بينما التبرير يتم من لوحة التحكم فقط):`,
-      `POST ${baseUrl}/api/attendance/session`,
-      `Body JSON: { "classId": 1, "date": "YYYY-MM-DD", "period": "08:00 - 09:00", "subject": "...", "notes": "...", "isDutyCover": true, "absentTeacherName": "اسم الأستاذ الغائب", "entries": [{ "studentId": 1, "status": "absent" }, { "studentId": 2, "status": "late" }] }`,
-      ``,
-      `5) جلب سجل المداومات المسجلة:`,
-      `GET ${baseUrl}/api/duty-sessions`,
-    ].join('\n');
-  };
-
   const renderIncomingDutySection = () => (
     <section className="surface-card overflow-hidden">
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
@@ -555,23 +517,13 @@ export function SupervisorDutyView({
                   <div className="space-y-2">
                     <p>لا توجد حصص مداومة واردة بعد.</p>
                     {isAdmin && (
-                      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setShowApiModal(true)}
-                          className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
-                        >
-                          ربط تطبيق مشرفي التربية (API)
-                        </button>
-                        <span className="text-slate-300" aria-hidden="true">
-                          |
-                        </span>
+                      <div className="pt-1">
                         <button
                           type="button"
                           onClick={() => setSubTab('record')}
-                          className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
+                          className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
                         >
-                          أو تسجيل مداومة يدوياً الآن
+                          تسجيل مداومة يدوياً الآن
                         </button>
                       </div>
                     )}
@@ -1078,15 +1030,6 @@ export function SupervisorDutyView({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowApiModal(true)}
-              className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Code2 className="w-3.5 h-3.5" />
-              <span>ربط تطبيق مشرفي التربية (API)</span>
-            </button>
-
-            <button
-              type="button"
               onClick={openCreateSupModal}
               className="h-9 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.985]"
             >
@@ -1410,153 +1353,6 @@ export function SupervisorDutyView({
         </div>
       )}
 
-      {/* External Supervisor Mobile App API Connection Modal (Admin Only) */}
-      {showApiModal && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 space-y-5 shadow-xl animate-modal-in">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Code2 className="w-4 h-4 text-teal-700" />
-                <h3 className="font-display text-base font-bold text-slate-900">
-                  ربط تطبيق مشرفي التربية بقسم المداومة عبر الـ API
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              يسجل مشرف التربية دخوله من تطبيق الهاتف بنفس نقطة الدخول ثم تظهر
-              له جميع أقسام المتوسطة مع إمكانية كتابة اسم الأستاذ الغائب، وتصل
-              الغيابات فوراً إلى <strong>قسم المداومة</strong> (مع إرسال الجلسة
-              في{' '}
-              <span dir="ltr" className="font-mono-num">
-                Authorization: Bearer &lt;token&gt;
-              </span>
-              ):
-            </p>
-
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-700">
-                الرابط الأساسي للخادم (Base URL)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  dir="ltr"
-                  value={resolvedApiBaseUrl}
-                  className="flex-1 h-9 px-3 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-left"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(resolvedApiBaseUrl);
-                      setCopiedBaseUrl(true);
-                      setTimeout(() => setCopiedBaseUrl(false), 2000);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
-                >
-                  {copiedBaseUrl ? 'تم النسخ' : 'نسخ'}
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs font-mono-num"
-              dir="ltr"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  POST /api/auth/login
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  دخول مشرف التربية (role: supervisor)
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-800 font-semibold">
-                  GET /api/classes
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  جلب جميع أقسام المتوسطة لمشرف التربية
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-800 font-semibold">
-                  GET /api/staff/teachers
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  جلب قائمة الأساتذة للاختيار عند الغياب
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-teal-700 font-semibold">
-                  POST /api/attendance/session
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  إرسال المداومة + absentTeacherName + التلاميذ
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-800 font-semibold">
-                  GET /api/duty-sessions
-                </span>
-                <span className="text-slate-500 font-sans" dir="rtl">
-                  جلب سجل المداومات الواردة
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      buildSupervisorIntegrationSpec()
-                    );
-                    setCopiedPrompt(true);
-                    setTimeout(() => setCopiedPrompt(false), 2500);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="h-10 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer flex items-center gap-1.5 active:scale-[0.985]"
-              >
-                {copiedPrompt ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>تم نسخ مواصفات ربط تطبيق مشرفي التربية</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>نسخ مواصفات الربط لمشروع AI Studio</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowApiModal(false)}
-                className="h-10 px-5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
