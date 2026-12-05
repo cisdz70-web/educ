@@ -106,6 +106,9 @@ export function TeacherMobileView({
   const [savingComp, setSavingComp] = useState(false);
   const [compError, setCompError] = useState<string | null>(null);
   const [compSuccess, setCompSuccess] = useState<string | null>(null);
+  const [confirmCancelSubId, setConfirmCancelSubId] = useState<number | null>(
+    null
+  );
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -114,42 +117,45 @@ export function TeacherMobileView({
     return () => window.clearInterval(id);
   }, []);
 
-  const syncWithPhoneTime = useCallback(async (overrideClock?: { date: string; time: string }) => {
-    const clock = overrideClock || getLocalPhoneDateTime();
-    setPhoneClock(clock);
-    setLoadingSync(true);
-    setSyncError(null);
-    try {
-      const params = new URLSearchParams({
-        date: clock.date,
-        time: clock.time,
-      });
-      const res = await apiRequest<TeacherActiveSlotResponse>(
-        `/api/teacher/active-slot?${params.toString()}`
-      );
-      setActiveInfo(res);
-      setSelectedSlot((prev) => {
-        if (res.activeSlot) return res.activeSlot;
-        if (
-          prev &&
-          res.todaySlots.some(
-            (s) => s.classId === prev.classId && s.period === prev.period
-          )
-        ) {
-          return (
-            res.todaySlots.find(
+  const syncWithPhoneTime = useCallback(
+    async (overrideClock?: { date: string; time: string }) => {
+      const clock = overrideClock || getLocalPhoneDateTime();
+      setPhoneClock(clock);
+      setLoadingSync(true);
+      setSyncError(null);
+      try {
+        const params = new URLSearchParams({
+          date: clock.date,
+          time: clock.time,
+        });
+        const res = await apiRequest<TeacherActiveSlotResponse>(
+          `/api/teacher/active-slot?${params.toString()}`
+        );
+        setActiveInfo(res);
+        setSelectedSlot((prev) => {
+          if (res.activeSlot) return res.activeSlot;
+          if (
+            prev &&
+            res.todaySlots.some(
               (s) => s.classId === prev.classId && s.period === prev.period
-            ) || null
-          );
-        }
-        return res.todaySlots[0] || null;
-      });
-    } catch (err: any) {
-      setSyncError(err.message || 'تعذر مزامنة التوقيت مع ساعة الهاتف.');
-    } finally {
-      setLoadingSync(false);
-    }
-  }, []);
+            )
+          ) {
+            return (
+              res.todaySlots.find(
+                (s) => s.classId === prev.classId && s.period === prev.period
+              ) || null
+            );
+          }
+          return res.todaySlots[0] || null;
+        });
+      } catch (err: any) {
+        setSyncError(err.message || 'تعذر مزامنة التوقيت مع ساعة الهاتف.');
+      } finally {
+        setLoadingSync(false);
+      }
+    },
+    []
+  );
 
   const loadWeeklySchedule = useCallback(async () => {
     setLoadingSchedule(true);
@@ -355,6 +361,7 @@ export function TeacherMobileView({
   const handleCancelCompensation = async (id: number) => {
     try {
       await apiRequest(`/api/substitutions/${id}`, { method: 'DELETE' });
+      setConfirmCancelSubId(null);
       await Promise.all([
         syncWithPhoneTime(),
         loadWeeklySchedule(),
@@ -373,28 +380,48 @@ export function TeacherMobileView({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col pb-20 md:pb-6">
-      {/* Compact Mobile Top App Bar (54px) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 h-14 px-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="font-display text-base font-bold text-slate-900 whitespace-nowrap shrink-0">
-            حاضر
-          </span>
-          <span className="text-slate-300 hidden sm:inline">|</span>
-          <span className="text-xs font-medium text-slate-600 truncate">
-            {account.fullName}
-            {account.subject ? ` · ${account.subject}` : ''}
-          </span>
+    <div className="min-h-screen bg-[#F4F6F9] flex flex-col pb-20 md:pb-8">
+      {/* Sleek Mobile / Desktop Top App Bar (56px) */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(15,118,110,0.24)]">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm font-bold text-slate-900 whitespace-nowrap">
+                حاضر
+              </span>
+              <span className="text-slate-300 hidden sm:inline">|</span>
+              <span className="text-xs font-medium text-slate-600 truncate">
+                {account.fullName}
+                {account.subject ? ` · ${account.subject}` : ''}
+              </span>
+            </div>
+          </div>
         </div>
 
-        <nav className="hidden md:flex items-center gap-5 text-xs font-semibold">
+        <nav className="hidden md:flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
           <button
             type="button"
             onClick={() => setTab('now')}
-            className={`py-1 border-b-2 cursor-pointer whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap transition-all ${
               tab === 'now'
-                ? 'border-teal-700 text-teal-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             الحصة الحالية
@@ -402,10 +429,10 @@ export function TeacherMobileView({
           <button
             type="button"
             onClick={() => setTab('schedule')}
-            className={`py-1 border-b-2 cursor-pointer whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap transition-all ${
               tab === 'schedule'
-                ? 'border-teal-700 text-teal-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             التوقيت الأسبوعي
@@ -413,22 +440,22 @@ export function TeacherMobileView({
           <button
             type="button"
             onClick={() => setTab('compensate')}
-            className={`py-1 border-b-2 cursor-pointer whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-lg cursor-pointer whitespace-nowrap transition-all ${
               tab === 'compensate'
-                ? 'border-teal-700 text-teal-700'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             تعويض حصة
           </button>
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => syncWithPhoneTime()}
             disabled={loadingSync}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 hover:text-teal-700 rounded-lg cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 hover:text-teal-700 hover:bg-slate-100 rounded-xl cursor-pointer transition-colors"
             title="مزامنة الوقت من الهاتف"
             aria-label="مزامنة الوقت من الهاتف"
           >
@@ -439,7 +466,7 @@ export function TeacherMobileView({
           <button
             type="button"
             onClick={onSignOut}
-            className="min-h-[40px] px-2.5 flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-rose-700 rounded-lg cursor-pointer"
+            className="min-h-[40px] px-2.5 flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer transition-colors"
           >
             <LogOut className="w-4 h-4" />
             <span className="hidden sm:inline">خروج</span>
@@ -448,14 +475,14 @@ export function TeacherMobileView({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-4 space-y-4">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-4 space-y-4 animate-panel-in">
         {/* Phone Time Sync Bar */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs text-slate-500 tabular-nums">
-              <Clock className="w-3.5 h-3.5 text-teal-700" />
+              <Clock className="w-3.5 h-3.5 text-teal-700 shrink-0" />
               <span>توقيت الهاتف:</span>
-              <strong className="text-slate-900" dir="ltr">
+              <strong className="text-slate-900 font-mono-num" dir="ltr">
                 {phoneClock.time}
               </strong>
               <span>·</span>
@@ -493,7 +520,7 @@ export function TeacherMobileView({
             <button
               type="button"
               onClick={() => setSelectedSlot(activeInfo.activeSlot)}
-              className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer whitespace-nowrap active:scale-[0.985]"
             >
               العودة لحصة التوقيت الحالي ({activeInfo.activeSlot.className})
             </button>
@@ -524,10 +551,10 @@ export function TeacherMobileView({
                       key={`${slot.classId}-${slot.period}`}
                       type="button"
                       onClick={() => setSelectedSlot(slot)}
-                      className={`min-h-[48px] px-3.5 py-2 rounded-xl border text-right shrink-0 transition-colors cursor-pointer ${
+                      className={`min-h-[50px] px-3.5 py-2 rounded-xl border text-right shrink-0 transition-all cursor-pointer active:scale-[0.985] ${
                         isSelected
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-teal-700 text-white border-teal-700 shadow-[0_2px_8px_rgba(15,118,110,0.22)]'
+                          : 'bg-white text-slate-800 border-slate-200/80 hover:bg-slate-50'
                       }`}
                     >
                       <div className="text-xs font-bold flex items-center gap-1.5 whitespace-nowrap">
@@ -553,7 +580,7 @@ export function TeacherMobileView({
             )}
 
             {!selectedSlot ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
                   <CalendarClock className="w-6 h-6" />
                 </div>
@@ -578,16 +605,16 @@ export function TeacherMobileView({
                   <button
                     type="button"
                     onClick={() => setTab('compensate')}
-                    className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer"
+                    className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer active:scale-[0.985]"
                   >
                     تسجيل تعويض حصة
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
                 {/* Active Class + Room Header */}
-                <div className="p-4 sm:p-5 border-b border-slate-100 space-y-2">
+                <div className="p-4 sm:p-5 border-b border-slate-100 space-y-2.5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 tabular-nums">
@@ -612,7 +639,7 @@ export function TeacherMobileView({
                       </h1>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-xl">
                       <DoorOpen className="w-4 h-4 text-teal-700 shrink-0" />
                       <span>
                         {selectedSlot.room || 'حجرة غير محددة'}
@@ -675,13 +702,13 @@ export function TeacherMobileView({
                     roster.map((entry) => (
                       <div
                         key={entry.student.id}
-                        className={`p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 ${
+                        className={`p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
                           entry.status === 'absent'
-                            ? 'bg-rose-50/40'
+                            ? 'bg-rose-50/45'
                             : entry.status === 'late'
-                            ? 'bg-amber-50/30'
+                            ? 'bg-amber-50/35'
                             : entry.status === 'excused'
-                            ? 'bg-sky-50/30'
+                            ? 'bg-sky-50/35'
                             : ''
                         }`}
                       >
@@ -714,9 +741,9 @@ export function TeacherMobileView({
                               onClick={() =>
                                 toggleStudentMark(entry.student.id, 'absent')
                               }
-                              className={`min-h-[44px] min-w-[74px] px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              className={`min-h-[44px] min-w-[76px] px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer active:scale-[0.97] ${
                                 entry.status === 'absent'
-                                  ? 'bg-rose-700 text-white border-rose-700'
+                                  ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
                                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                               }`}
                             >
@@ -727,9 +754,9 @@ export function TeacherMobileView({
                               onClick={() =>
                                 toggleStudentMark(entry.student.id, 'late')
                               }
-                              className={`min-h-[44px] min-w-[74px] px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              className={`min-h-[44px] min-w-[76px] px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer active:scale-[0.97] ${
                                 entry.status === 'late'
-                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                               }`}
                             >
@@ -744,19 +771,19 @@ export function TeacherMobileView({
 
                 {/* Notes & Save Footer */}
                 {roster.length > 0 && (
-                  <div className="p-4 sm:px-5 bg-slate-50 border-t border-slate-200 space-y-3">
+                  <div className="p-4 sm:px-5 bg-slate-50/80 border-t border-slate-200 space-y-3">
                     <input
                       type="text"
                       value={sessionNotes}
                       onChange={(e) => setSessionNotes(e.target.value)}
                       placeholder="ملاحظة الحصة (اختياري)..."
-                      className="w-full px-3.5 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-700"
+                      className="w-full h-11 px-3.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-700"
                     />
                     <button
                       type="button"
                       onClick={handleSubmitRollCall}
                       disabled={savingSession || loadingRoster}
-                      className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                      className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all cursor-pointer disabled:opacity-60 shadow-[0_2px_6px_rgba(15,118,110,0.22)] active:scale-[0.99]"
                     >
                       {savingSession
                         ? 'جاري إرسال الورقة...'
@@ -772,7 +799,7 @@ export function TeacherMobileView({
         {/* TAB 2: WEEKLY SCHEDULE VIEW */}
         {tab === 'schedule' && (
           <div className="space-y-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900">
                   التوقيت الأسبوعي للأستاذ
@@ -785,7 +812,7 @@ export function TeacherMobileView({
                 type="button"
                 onClick={loadWeeklySchedule}
                 disabled={loadingSchedule}
-                className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer flex items-center gap-1.5"
+                className="min-h-[40px] px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-xl cursor-pointer flex items-center gap-1.5"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${
@@ -797,7 +824,7 @@ export function TeacherMobileView({
             </div>
 
             {weeklySlots.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs text-slate-500">
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center text-xs text-slate-500">
                 لم يُضف لك التوقيت الأسبوعي بعد من لوحة إدارة المتوسطة.
               </div>
             ) : (
@@ -809,9 +836,9 @@ export function TeacherMobileView({
                   return (
                     <div
                       key={day.dayOfWeek}
-                      className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
+                      className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden"
                     >
-                      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-900">
+                      <div className="px-4 py-3 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-900">
                         <span>{day.label}</span>
                         <span className="text-slate-500 font-medium tabular-nums">
                           {daySlots.length} حصص
@@ -862,7 +889,7 @@ export function TeacherMobileView({
           <div className="space-y-4">
             <form
               onSubmit={handleCreateCompensation}
-              className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4"
+              className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4"
             >
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                 <ArrowLeftRight className="w-4 h-4 text-teal-700" />
@@ -889,9 +916,9 @@ export function TeacherMobileView({
                     setCompReasonType('free_slot');
                     setCompAbsentTeacherName('');
                   }}
-                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
+                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                     compReasonType === 'free_slot'
-                      ? 'bg-teal-700 text-white border-teal-700'
+                      ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
                       : 'bg-slate-50 text-slate-700 border-slate-200'
                   }`}
                 >
@@ -900,9 +927,9 @@ export function TeacherMobileView({
                 <button
                   type="button"
                   onClick={() => setCompReasonType('absent_teacher')}
-                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
+                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                     compReasonType === 'absent_teacher'
-                      ? 'bg-teal-700 text-white border-teal-700'
+                      ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
                       : 'bg-slate-50 text-slate-700 border-slate-200'
                   }`}
                 >
@@ -920,7 +947,7 @@ export function TeacherMobileView({
                     required
                     value={compDate}
                     onChange={(e) => setCompDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl tabular-nums"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl tabular-nums"
                   />
                 </div>
                 <div>
@@ -931,7 +958,7 @@ export function TeacherMobileView({
                     required
                     value={compPeriod}
                     onChange={(e) => setCompPeriod(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl tabular-nums"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl tabular-nums"
                   >
                     {PERIOD_OPTIONS.map((p) => (
                       <option key={p} value={p}>
@@ -948,9 +975,8 @@ export function TeacherMobileView({
                 </p>
               )}
 
-              {/* Quick Free Slots & Occupied Teacher Slots Picker */}
               {!isWeekendDate(compDate) && freeSlots.length > 0 && (
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                     <span>
                       اختر سريعاً من توقيت {formatArabicDate(compDate)}:
@@ -1023,7 +1049,7 @@ export function TeacherMobileView({
                       const found = allClasses.find((c) => c.id === cid);
                       if (found && found.room) setCompRoom(found.room);
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl"
                   >
                     {allClasses.map((cls) => (
                       <option key={cls.id} value={String(cls.id)}>
@@ -1042,7 +1068,7 @@ export function TeacherMobileView({
                     value={compRoom}
                     onChange={(e) => setCompRoom(e.target.value)}
                     placeholder="مثال: قاعة 04"
-                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl"
                   />
                 </div>
               </div>
@@ -1058,7 +1084,7 @@ export function TeacherMobileView({
                     value={compAbsentTeacherName}
                     onChange={(e) => setCompAbsentTeacherName(e.target.value)}
                     placeholder="اكتب اسم الأستاذ الغائب..."
-                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl"
                   />
                 </div>
               ) : (
@@ -1071,7 +1097,7 @@ export function TeacherMobileView({
                       type="date"
                       value={compOriginalDate}
                       onChange={(e) => setCompOriginalDate(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl tabular-nums"
+                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl tabular-nums"
                     />
                   </div>
                   <div>
@@ -1081,7 +1107,7 @@ export function TeacherMobileView({
                     <select
                       value={compOriginalPeriod}
                       onChange={(e) => setCompOriginalPeriod(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl tabular-nums"
+                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl tabular-nums"
                     >
                       <option value="">— غير محدد —</option>
                       {PERIOD_OPTIONS.map((p) => (
@@ -1103,14 +1129,14 @@ export function TeacherMobileView({
                   value={compNotes}
                   onChange={(e) => setCompNotes(e.target.value)}
                   placeholder="تفاصيل إضافية..."
-                  className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  className="w-full min-h-[44px] px-3 py-2 text-xs bg-slate-50/80 border border-slate-200 rounded-xl"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={savingComp}
-                className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60"
+                className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.99]"
               >
                 {savingComp ? 'جاري التسجيل...' : 'تأكيد تسجيل تعويض الحصة'}
               </button>
@@ -1118,8 +1144,8 @@ export function TeacherMobileView({
 
             {/* My Registered Compensations */}
             {mySubstitutions.length > 0 && (
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-900">
+              <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50/90 border-b border-slate-200 text-xs font-bold text-slate-900">
                   حصص التعويض المسجلة لك
                 </div>
                 <div className="divide-y divide-slate-100">
@@ -1143,14 +1169,33 @@ export function TeacherMobileView({
                             : 'حصة فراغ'}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCancelCompensation(sub.id)}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-700 rounded-xl cursor-pointer"
-                        title="إلغاء التعويض"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {confirmCancelSubId === sub.id ? (
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCancelCompensation(sub.id)}
+                            className="min-h-[36px] px-2.5 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
+                          >
+                            تأكيد
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelSubId(null)}
+                            className="min-h-[36px] px-2 text-[11px] text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancelSubId(sub.id)}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer"
+                          title="إلغاء التعويض"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1168,7 +1213,7 @@ export function TeacherMobileView({
         <button
           type="button"
           onClick={() => setTab('now')}
-          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer ${
+          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
             tab === 'now' ? 'text-teal-700 font-semibold' : 'text-slate-500'
           }`}
         >
@@ -1178,7 +1223,7 @@ export function TeacherMobileView({
         <button
           type="button"
           onClick={() => setTab('schedule')}
-          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer ${
+          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
             tab === 'schedule'
               ? 'text-teal-700 font-semibold'
               : 'text-slate-500'
@@ -1190,7 +1235,7 @@ export function TeacherMobileView({
         <button
           type="button"
           onClick={() => setTab('compensate')}
-          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer ${
+          className={`h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
             tab === 'compensate'
               ? 'text-teal-700 font-semibold'
               : 'text-slate-500'

@@ -48,6 +48,14 @@ export function ClassesView({
   const [error, setError] = useState<string | null>(null);
   const [gradeFilter, setGradeFilter] = useState<string>('all');
 
+  // Inline Delete Confirmations
+  const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<
+    number | null
+  >(null);
+  const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<
+    number | null
+  >(null);
+
   // Create / Edit class modal
   const [showClassModal, setShowClassModal] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
@@ -93,6 +101,8 @@ export function ClassesView({
   const loadStudents = async (classId: number) => {
     setLoadingStudents(true);
     setError(null);
+    setConfirmDeleteClassId(null);
+    setConfirmDeleteStudentId(null);
     try {
       const res = await apiRequest<{ students: StudentItem[] }>(
         `/api/classes/${classId}/students`
@@ -171,13 +181,16 @@ export function ClassesView({
   const handleDeleteClass = async (classId: number) => {
     try {
       await apiRequest(`/api/classes/${classId}`, { method: 'DELETE' });
+      setConfirmDeleteClassId(null);
       await onRefreshClasses();
     } catch (err: any) {
       setError(err.message || 'تعذر حذف القسم.');
     }
   };
 
-  const openAddStudentModal = (initialMode: 'single' | 'bulk' | 'excel' = 'single') => {
+  const openAddStudentModal = (
+    initialMode: 'single' | 'bulk' | 'excel' = 'single'
+  ) => {
     setStudentMode(initialMode);
     setStName('');
     setStCode('');
@@ -223,7 +236,9 @@ export function ClassesView({
     if (!selectedClassId) return;
 
     if (studentMode === 'excel' && importedRows.length === 0) {
-      setImportError('يرجى اختيار ملف Excel أو CSV يحتوي على أسماء التلاميذ أولاً.');
+      setImportError(
+        'يرجى اختيار ملف Excel أو CSV يحتوي على أسماء التلاميذ أولاً.'
+      );
       return;
     }
 
@@ -280,6 +295,7 @@ export function ClassesView({
     if (!selectedClassId) return;
     try {
       await apiRequest(`/api/students/${studentId}`, { method: 'DELETE' });
+      setConfirmDeleteStudentId(null);
       await Promise.all([loadStudents(selectedClassId), onRefreshClasses()]);
     } catch (err: any) {
       setError(err.message || 'تعذر حذف التلميذ.');
@@ -289,18 +305,18 @@ export function ClassesView({
   return (
     <div className="space-y-5">
       {/* Classes Management Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-display text-sm font-bold text-slate-900">
               إدارة الأقسام الدراسية وقوائم التلاميذ
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              أنشئ أقسام المتوسطة وأضف قوائم التلاميذ هنا، ويتم إسناد الأقسام
-              لكل أستاذ من تبويب الأساتذة.
+              أنشئ أقسام المتوسطة وأضف قوائم التلاميذ أو استوردها من ملفات
+              Excel / CSV، ويتم إسناد الأقسام لكل أستاذ من تبويب الأساتذة.
             </p>
           </div>
         </div>
@@ -308,14 +324,14 @@ export function ClassesView({
           <button
             type="button"
             onClick={onNavigateTeachers}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            className="h-9 px-3.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
           >
             إسناد الأقسام للأساتذة ({teachers.length})
           </button>
           <button
             type="button"
             onClick={openCreateClassModal}
-            className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.985]"
           >
             <Plus className="w-4 h-4" />
             <span>قسم جديد</span>
@@ -324,28 +340,31 @@ export function ClassesView({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Classes List */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-100 space-y-2.5">
+        {/* Classes Directory */}
+        <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <div className="px-4 py-4 border-b border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                أقسام المتوسطة ({filteredClasses.length})
+              <h3 className="font-display text-sm font-bold text-slate-900">
+                أقسام المتوسطة
               </h3>
+              <span className="text-xs font-mono-num text-slate-500 tabular-nums">
+                {filteredClasses.length} قسم
+              </span>
             </div>
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setGradeFilter('all')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                   gradeFilter === 'all'
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 الكل
@@ -355,10 +374,10 @@ export function ClassesView({
                   key={g}
                   type="button"
                   onClick={() => setGradeFilter(g)}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                     gradeFilter === g
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {idx + 1} متوسط
@@ -366,14 +385,15 @@ export function ClassesView({
               ))}
             </div>
           </div>
+
           {filteredClasses.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
+            <div className="p-10 text-center text-sm text-slate-500">
               {classes.length === 0
                 ? 'لا توجد أقسام بعد. أضف قسماً للبدء.'
                 : 'لا توجد أقسام مسجلة في هذا المستوى.'}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
               {filteredClasses.map((cls) => {
                 const isSelected = cls.id === selectedClassId;
                 return (
@@ -388,12 +408,18 @@ export function ClassesView({
                       }
                     }}
                     className={`p-4 cursor-pointer transition-colors ${
-                      isSelected ? 'bg-teal-50/70' : 'hover:bg-slate-50'
+                      isSelected
+                        ? 'bg-teal-50/75'
+                        : 'hover:bg-slate-50/80'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 truncate">
+                        <div
+                          className={`text-sm font-semibold truncate ${
+                            isSelected ? 'text-teal-900' : 'text-slate-900'
+                          }`}
+                        >
                           {cls.name}
                         </div>
                         <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-1.5">
@@ -406,7 +432,7 @@ export function ClassesView({
                           )}
                         </div>
                       </div>
-                      <span className="text-xs font-medium text-slate-600 tabular-nums shrink-0">
+                      <span className="text-xs font-semibold text-slate-600 tabular-nums shrink-0">
                         {cls.studentCount} تلميذ
                       </span>
                     </div>
@@ -418,9 +444,9 @@ export function ClassesView({
         </div>
 
         {/* Selected Class Roster */}
-        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="lg:col-span-8 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
           {!selectedClass ? (
-            <div className="p-12 text-center text-sm text-slate-500">
+            <div className="p-14 text-center text-sm text-slate-500">
               اختر قسماً لعرض قائمة التلاميذ وإحصائياتهم.
             </div>
           ) : (
@@ -430,7 +456,7 @@ export function ClassesView({
                   <h3 className="font-display text-lg font-bold text-slate-900">
                     {selectedClass.name}
                   </h3>
-                  <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+                  <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2 tabular-nums">
                     <span>{selectedClass.gradeLevel}</span>
                     {selectedClass.room && (
                       <>
@@ -438,6 +464,8 @@ export function ClassesView({
                         <span>{selectedClass.room}</span>
                       </>
                     )}
+                    <span aria-hidden="true">·</span>
+                    <span>{students.length} تلميذ</span>
                   </div>
                 </div>
 
@@ -448,7 +476,7 @@ export function ClassesView({
                       exportStudentsToExcel(students, selectedClass.name)
                     }
                     disabled={students.length === 0}
-                    className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     title="تصدير قائمة التلاميذ إلى ملف Excel"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
@@ -460,7 +488,7 @@ export function ClassesView({
                       exportStudentsToCsv(students, selectedClass.name)
                     }
                     disabled={students.length === 0}
-                    className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     title="تصدير قائمة التلاميذ إلى ملف CSV"
                   >
                     <Download className="w-3.5 h-3.5 text-slate-600" />
@@ -469,7 +497,7 @@ export function ClassesView({
                   <button
                     type="button"
                     onClick={() => openAddStudentModal('excel')}
-                    className="px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200/80 hover:bg-teal-100 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>استيراد Excel / CSV</span>
@@ -477,7 +505,7 @@ export function ClassesView({
                   <button
                     type="button"
                     onClick={() => openAddStudentModal('single')}
-                    className="px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.985]"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>إضافة تلاميذ</span>
@@ -485,34 +513,56 @@ export function ClassesView({
                   <button
                     type="button"
                     onClick={() => openEditClassModal(selectedClass)}
-                    className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    className="h-9 w-9 flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                     title="تعديل بيانات القسم"
+                    aria-label="تعديل بيانات القسم"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteClass(selectedClass.id)}
-                    className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                    title="حذف القسم"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+
+                  {confirmDeleteClassId === selectedClass.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClass(selectedClass.id)}
+                        className="h-9 px-3 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-xl cursor-pointer whitespace-nowrap"
+                      >
+                        تأكيد الحذف
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteClassId(null)}
+                        className="h-9 px-2.5 text-xs text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteClassId(selectedClass.id)}
+                      className="h-9 w-9 flex items-center justify-center text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                      title="حذف القسم"
+                      aria-label="حذف القسم"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
                 <table className="w-full text-right border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                      <th className="py-2.5 px-4">الرمز</th>
-                      <th className="py-2.5 px-4">اسم التلميذ</th>
-                      <th className="py-2.5 px-4">ولي الأمر</th>
-                      <th className="py-2.5 px-4">غيابات</th>
-                      <th className="py-2.5 px-4">تأخرات</th>
-                      <th className="py-2.5 px-4">مبرر</th>
-                      <th className="py-2.5 px-4">ملاحظات التنبيه</th>
-                      <th className="py-2.5 px-4 text-left">حذف</th>
+                  <thead className="sticky top-0 z-10">
+                    <tr className="border-b border-slate-200 bg-slate-50/95 backdrop-blur-xs text-xs font-semibold text-slate-500">
+                      <th className="py-3 px-4">الرمز</th>
+                      <th className="py-3 px-4">اسم التلميذ</th>
+                      <th className="py-3 px-4">ولي الأمر</th>
+                      <th className="py-3 px-4">غيابات</th>
+                      <th className="py-3 px-4">تأخرات</th>
+                      <th className="py-3 px-4">مبرر</th>
+                      <th className="py-3 px-4">ملاحظات التنبيه</th>
+                      <th className="py-3 px-4 text-left">حذف</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
@@ -520,7 +570,7 @@ export function ClassesView({
                       [1, 2, 3, 4].map((i) => (
                         <tr key={i}>
                           <td colSpan={8} className="py-3 px-4">
-                            <div className="h-5 bg-slate-100 rounded animate-pulse" />
+                            <div className="h-5 bg-slate-100 rounded-lg animate-pulse" />
                           </td>
                         </tr>
                       ))
@@ -528,10 +578,10 @@ export function ClassesView({
                       <tr>
                         <td
                           colSpan={8}
-                          className="py-10 text-center text-sm text-slate-500"
+                          className="py-12 text-center text-sm text-slate-500"
                         >
-                          <div className="flex flex-col items-center gap-2">
-                            <Users className="w-6 h-6 text-slate-300" />
+                          <div className="flex flex-col items-center gap-2.5">
+                            <Users className="w-7 h-7 text-slate-300" />
                             <span>لا يوجد تلاميذ في هذا القسم بعد.</span>
                             <button
                               type="button"
@@ -558,53 +608,78 @@ export function ClassesView({
                             ? 'text-amber-700 font-semibold'
                             : 'text-slate-500';
                         return (
-                        <tr key={st.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 text-xs text-slate-500 font-mono-num">
-                            {st.studentCode}
-                          </td>
-                          <td className="py-3 px-4 font-medium text-slate-900">
-                            {st.fullName}
-                          </td>
-                          <td className="py-3 px-4 text-xs text-slate-600">
-                            <div>{st.guardianName || '—'}</div>
-                            {st.guardianPhone && (
-                              <div
-                                className="text-slate-400 font-mono-num"
-                                dir="ltr"
-                              >
-                                {st.guardianPhone}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 font-semibold text-rose-700 tabular-nums">
-                            {st.stats.absent}
-                          </td>
-                          <td className="py-3 px-4 text-amber-700 tabular-nums">
-                            {st.stats.late}
-                          </td>
-                          <td className="py-3 px-4 text-sky-700 tabular-nums">
-                            {st.stats.excused}
-                          </td>
-                          <td className="py-3 px-4 text-xs tabular-nums">
-                            {stage === 'normal' ? (
-                              <span className="text-slate-400">—</span>
-                            ) : (
-                              <span className={stageClass}>
-                                {ABSENCE_ESCALATION_META[stage].shortLabel} ({absentDays} ي)
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-left">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteStudent(st.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-700 rounded-lg cursor-pointer"
-                              title="حذف التلميذ"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
+                          <tr key={st.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-4 text-xs text-slate-500 font-mono-num">
+                              {st.studentCode}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-slate-900">
+                              {st.fullName}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-slate-600">
+                              <div>{st.guardianName || '—'}</div>
+                              {st.guardianPhone && (
+                                <div
+                                  className="text-slate-400 font-mono-num"
+                                  dir="ltr"
+                                >
+                                  {st.guardianPhone}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-rose-700 tabular-nums">
+                              {st.stats.absent}
+                            </td>
+                            <td className="py-3 px-4 text-amber-700 tabular-nums">
+                              {st.stats.late}
+                            </td>
+                            <td className="py-3 px-4 text-sky-700 tabular-nums">
+                              {st.stats.excused}
+                            </td>
+                            <td className="py-3 px-4 text-xs tabular-nums">
+                              {stage === 'normal' ? (
+                                <span className="text-slate-400">—</span>
+                              ) : (
+                                <span className={stageClass}>
+                                  {ABSENCE_ESCALATION_META[stage].shortLabel} (
+                                  {absentDays} ي)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-left">
+                              {confirmDeleteStudentId === st.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteStudent(st.id)}
+                                    className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
+                                  >
+                                    تأكيد
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmDeleteStudentId(null)
+                                    }
+                                    className="px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  >
+                                    إلغاء
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDeleteStudentId(st.id)
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  title="حذف التلميذ"
+                                  aria-label={`حذف ${st.fullName}`}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
                         );
                       })
                     )}
@@ -618,8 +693,8 @@ export function ClassesView({
 
       {/* Create / Edit Class Modal */}
       {showClassModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-display text-base font-bold text-slate-900">
                 {editingClass ? 'تعديل بيانات القسم' : 'إضافة قسم دراسي جديد'}
@@ -627,7 +702,7 @@ export function ClassesView({
               <button
                 type="button"
                 onClick={() => setShowClassModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -644,7 +719,7 @@ export function ClassesView({
                   value={clsName}
                   onChange={(e) => setClsName(e.target.value)}
                   placeholder="مثال: الأولى متوسط - 1"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
@@ -656,7 +731,7 @@ export function ClassesView({
                   required
                   value={clsGrade}
                   onChange={(e) => setClsGrade(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 >
                   {MIDDLE_SCHOOL_GRADES.map((grade) => (
                     <option key={grade} value={grade}>
@@ -675,7 +750,7 @@ export function ClassesView({
                   value={clsRoom}
                   onChange={(e) => setClsRoom(e.target.value)}
                   placeholder="القاعة 104"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
@@ -683,14 +758,14 @@ export function ClassesView({
                 <button
                   type="button"
                   onClick={() => setShowClassModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={savingClass}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {savingClass ? 'جاري الحفظ...' : 'حفظ القسم'}
                 </button>
@@ -702,8 +777,8 @@ export function ClassesView({
 
       {/* Add Students Modal (Single, Bulk, or Excel/CSV Import) */}
       {showStudentModal && selectedClass && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -713,19 +788,19 @@ export function ClassesView({
               <button
                 type="button"
                 onClick={() => setShowStudentModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
               <button
                 type="button"
                 onClick={() => setStudentMode('single')}
-                className={`py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                className={`py-2 text-xs font-medium rounded-lg cursor-pointer transition-all ${
                   studentMode === 'single'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600'
                 }`}
               >
@@ -734,9 +809,9 @@ export function ClassesView({
               <button
                 type="button"
                 onClick={() => setStudentMode('bulk')}
-                className={`py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                className={`py-2 text-xs font-medium rounded-lg cursor-pointer transition-all ${
                   studentMode === 'bulk'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600'
                 }`}
               >
@@ -745,9 +820,9 @@ export function ClassesView({
               <button
                 type="button"
                 onClick={() => setStudentMode('excel')}
-                className={`py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                className={`py-2 text-xs font-medium rounded-lg cursor-pointer transition-all ${
                   studentMode === 'excel'
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600'
                 }`}
               >
@@ -768,7 +843,7 @@ export function ClassesView({
                       value={stName}
                       onChange={(e) => setStName(e.target.value)}
                       placeholder="مثال: أحمد بن عمر"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                      className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -781,7 +856,7 @@ export function ClassesView({
                         value={stCode}
                         onChange={(e) => setStCode(e.target.value)}
                         placeholder="26-109"
-                        className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                        className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                       />
                     </div>
                     <div>
@@ -793,7 +868,7 @@ export function ClassesView({
                         value={stGuardian}
                         onChange={(e) => setStGuardian(e.target.value)}
                         placeholder="عمر بن عمر"
-                        className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                        className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                       />
                     </div>
                   </div>
@@ -807,7 +882,7 @@ export function ClassesView({
                       onChange={(e) => setStPhone(e.target.value)}
                       placeholder="0550 12 34 56"
                       dir="ltr"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
+                      className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 text-left transition-all"
                     />
                   </div>
                 </>
@@ -822,7 +897,7 @@ export function ClassesView({
                     value={bulkNames}
                     onChange={(e) => setBulkNames(e.target.value)}
                     placeholder={`ياسين بن علي\nمريم بوزيد\nأمين رحماني`}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                    className="w-full px-3 py-2.5 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                   />
                 </div>
               ) : (
@@ -835,7 +910,7 @@ export function ClassesView({
                       <button
                         type="button"
                         onClick={downloadStudentTemplateExcel}
-                        className="px-2.5 py-1 text-[11px] font-medium text-teal-800 bg-white border border-teal-200 hover:bg-teal-50 rounded-md flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        className="px-2.5 py-1 text-[11px] font-medium text-teal-800 bg-white border border-teal-200 hover:bg-teal-50 rounded-lg flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3 h-3" />
                         <span>تحميل نموذج Excel</span>
@@ -845,7 +920,7 @@ export function ClassesView({
                       يدعم الأعمدة العربية أو الفرنسية: الرمز، الاسم الكامل (أو
                       اللقب + الاسم)، اسم ولي الأمر، وهاتف الولي.
                     </p>
-                    <label className="flex items-center justify-center gap-2 px-4 py-3 border border-dashed border-slate-300 bg-white hover:border-teal-600 rounded-xl cursor-pointer transition-colors">
+                    <label className="flex items-center justify-center gap-2 px-4 py-3.5 border border-dashed border-slate-300 bg-white hover:border-teal-600 rounded-xl cursor-pointer transition-colors">
                       <Upload className="w-4 h-4 text-teal-700" />
                       <span className="text-xs font-semibold text-slate-800">
                         {parsingFile
@@ -862,7 +937,7 @@ export function ClassesView({
                   </div>
 
                   {importError && (
-                    <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                       {importError}
                     </div>
                   )}
@@ -930,7 +1005,7 @@ export function ClassesView({
                 <button
                   type="button"
                   onClick={() => setShowStudentModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -941,7 +1016,7 @@ export function ClassesView({
                     parsingFile ||
                     (studentMode === 'excel' && importedRows.length === 0)
                   }
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {savingStudent
                     ? 'جاري الإضافة...'

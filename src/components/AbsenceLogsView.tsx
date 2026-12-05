@@ -174,9 +174,9 @@ export function AbsenceLogsView({
   return (
     <div className="space-y-5">
       {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             {[
               { id: 'all', label: 'الكل' },
               { id: 'absent', label: 'غائب' },
@@ -188,9 +188,9 @@ export function AbsenceLogsView({
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   statusFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -199,31 +199,36 @@ export function AbsenceLogsView({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              exportLogsToCsv(
-                logs,
-                `attendance-logs-${dateFilter || 'all'}.csv`
-              )
-            }
-            disabled={logs.length === 0}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>تصدير CSV</span>
-          </button>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-500 tabular-nums">
+              {logs.length} سجل
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                exportLogsToCsv(
+                  logs,
+                  `attendance-logs-${dateFilter || 'all'}.csv`
+                )
+              }
+              disabled={logs.length === 0}
+              className="h-9 px-3.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>تصدير CSV</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <form onSubmit={handleSearchSubmit} className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="بحث باسم التلميذ أو الرمز..."
-              className="w-full pr-9 pl-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full h-10 pr-10 pl-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
             />
           </form>
 
@@ -231,7 +236,7 @@ export function AbsenceLogsView({
             value={classFilter}
             onChange={(e) => setClassFilter(e.target.value)}
             aria-label="تصفية حسب القسم"
-            className="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            className="h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
           >
             <option value="all">جميع الأقسام</option>
             {classes.map((c) => (
@@ -247,13 +252,13 @@ export function AbsenceLogsView({
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
               aria-label="تصفية حسب التاريخ"
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 tabular-nums"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 tabular-nums transition-all"
             />
             {dateFilter && (
               <button
                 type="button"
                 onClick={() => setDateFilter('')}
-                className="px-2.5 py-2 text-xs text-slate-600 hover:text-slate-900 bg-slate-100 rounded-lg whitespace-nowrap cursor-pointer"
+                className="h-10 px-3 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl whitespace-nowrap cursor-pointer"
               >
                 الكل
               </button>
@@ -263,17 +268,17 @@ export function AbsenceLogsView({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
           {error}
         </div>
       )}
 
       {/* Logs Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
           <table className="w-full text-right border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b border-slate-200 bg-slate-50/95 backdrop-blur-xs text-xs font-semibold text-slate-500">
                 <th className="py-3 px-4">التلميذ</th>
                 <th className="py-3 px-4">القسم</th>
                 <th className="py-3 px-4">التاريخ والحصة</th>
@@ -289,7 +294,7 @@ export function AbsenceLogsView({
                 [1, 2, 3, 4, 5].map((i) => (
                   <tr key={i}>
                     <td colSpan={canJustify ? 8 : 7} className="py-3.5 px-4">
-                      <div className="h-5 bg-slate-100 rounded animate-pulse" />
+                      <div className="h-5 bg-slate-100 rounded-lg animate-pulse" />
                     </td>
                   </tr>
                 ))
@@ -306,7 +311,7 @@ export function AbsenceLogsView({
                 logs.map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50/80">
                     <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">
+                      <div className="font-semibold text-slate-900">
                         {item.studentName}
                       </div>
                       <div className="text-xs text-slate-400 font-mono-num">
@@ -321,7 +326,9 @@ export function AbsenceLogsView({
                       <div className="text-slate-800 text-xs font-medium">
                         {formatArabicDate(item.date)}
                       </div>
-                      <div className="text-xs text-slate-400">{item.period}</div>
+                      <div className="text-xs text-slate-400" dir="ltr">
+                        {item.period}
+                      </div>
                     </td>
                     <td className="py-3 px-4">{renderStatus(item.status)}</td>
                     <td className="py-3 px-4 text-xs text-slate-600 max-w-[200px] truncate">
@@ -343,7 +350,7 @@ export function AbsenceLogsView({
                         <button
                           type="button"
                           onClick={() => openEditor(item)}
-                          className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                         >
                           تبرير / تعديل
                         </button>
@@ -359,8 +366,8 @@ export function AbsenceLogsView({
 
       {/* Edit / Justification Modal */}
       {editingRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -373,7 +380,7 @@ export function AbsenceLogsView({
               <button
                 type="button"
                 onClick={() => setEditingRecord(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -386,22 +393,22 @@ export function AbsenceLogsView({
                   الحالة الجديدة
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['present', 'absent', 'late', 'excused'] as AttendanceStatus[]).map(
-                    (st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => setEditStatus(st)}
-                        className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                          editStatus === st
-                            ? 'bg-teal-700 text-white border-teal-700'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {STATUS_LABELS[st]}
-                      </button>
-                    )
-                  )}
+                  {(
+                    ['present', 'absent', 'late', 'excused'] as AttendanceStatus[]
+                  ).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setEditStatus(st)}
+                      className={`h-10 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                        editStatus === st
+                          ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                          : 'bg-slate-50/60 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {STATUS_LABELS[st]}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -415,7 +422,7 @@ export function AbsenceLogsView({
                       key={preset}
                       type="button"
                       onClick={() => setEditJustification(preset)}
-                      className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
+                      className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
                     >
                       {preset}
                     </button>
@@ -426,7 +433,7 @@ export function AbsenceLogsView({
                   value={editJustification}
                   onChange={(e) => setEditJustification(e.target.value)}
                   placeholder="أدخل تفاصيل التبرير..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
@@ -434,14 +441,14 @@ export function AbsenceLogsView({
                 <button
                   type="button"
                   onClick={() => setEditingRecord(null)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {savingEdit ? 'جاري الحفظ...' : 'حفظ التحديث'}
                 </button>

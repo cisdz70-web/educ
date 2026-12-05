@@ -65,7 +65,7 @@ interface DashboardViewProps {
   onDataUpdated: () => Promise<void>;
 }
 
-function renderEscalationBadge(stage: AbsenceEscalationStage) {
+function renderEscalationIndicator(stage: AbsenceEscalationStage) {
   switch (stage) {
     case 'strike_off':
       return (
@@ -137,6 +137,9 @@ export function DashboardView({
     useState<IssuedAbsenceNoticeStage>('notice_1');
   const [noticeNotes, setNoticeNotes] = useState('');
   const [savingNotice, setSavingNotice] = useState(false);
+  const [confirmDeleteNoticeId, setConfirmDeleteNoticeId] = useState<
+    number | null
+  >(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
   const [noticeFeedback, setNoticeFeedback] = useState<string | null>(null);
 
@@ -227,12 +230,14 @@ export function DashboardView({
     setDocRefNumber('');
     setDocBirthDate('');
     setDocGuardianAddress(studentAlert.guardianPhone || '');
+    setConfirmDeleteNoticeId(null);
     setNoticeError(null);
     setNoticeFeedback(null);
   };
 
   const handleSelectNoticeStage = (stage: IssuedAbsenceNoticeStage) => {
     setNoticeStage(stage);
+    setConfirmDeleteNoticeId(null);
     setNoticeError(null);
     setNoticeFeedback(null);
     if (activeNoticeStudent) {
@@ -278,6 +283,7 @@ export function DashboardView({
       await apiRequest(`/api/absence-notices/${noticeId}`, {
         method: 'DELETE',
       });
+      setConfirmDeleteNoticeId(null);
       setNoticeFeedback('تم إلغاء توثيق المرحلة المحددة.');
       await onDataUpdated();
     } catch (err: any) {
@@ -294,13 +300,13 @@ export function DashboardView({
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="bg-white border border-slate-200 rounded-xl p-5 h-28 animate-pulse"
+              className="bg-white border border-slate-200/80 rounded-2xl p-5 h-32 animate-pulse"
             />
           ))}
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl h-80 animate-pulse" />
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl h-80 animate-pulse" />
+          <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl h-96 animate-pulse" />
+          <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl h-96 animate-pulse" />
         </div>
       </div>
     );
@@ -308,7 +314,7 @@ export function DashboardView({
 
   if (error) {
     return (
-      <div className="bg-white border border-rose-200 rounded-xl p-6 text-rose-800 text-sm">
+      <div className="bg-white border border-rose-200 rounded-2xl p-6 text-rose-800 text-sm">
         {error}
       </div>
     );
@@ -316,9 +322,9 @@ export function DashboardView({
 
   if (!analytics || analytics.totalClasses === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center max-w-2xl mx-auto my-8 space-y-5">
-        <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
-          <CalendarCheck className="w-6 h-6" />
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-8 sm:p-12 text-center max-w-2xl mx-auto my-8 space-y-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="w-14 h-14 rounded-2xl bg-teal-50 border border-teal-100 text-teal-700 flex items-center justify-center mx-auto">
+          <CalendarCheck className="w-7 h-7" />
         </div>
         <div className="space-y-2">
           <h2 className="font-display text-xl font-bold text-slate-900">
@@ -335,14 +341,14 @@ export function DashboardView({
             type="button"
             onClick={onSeedSample}
             disabled={seeding}
-            className="px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 min-h-[44px]"
+            className="px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all cursor-pointer disabled:opacity-60 min-h-[44px] shadow-[0_2px_6px_rgba(15,118,110,0.22)] active:scale-[0.985]"
           >
             {seeding ? 'جاري إنشاء البيانات...' : 'تعبئة بيانات متوسطة نموذجية للبدء'}
           </button>
           <button
             type="button"
             onClick={onNavigateClasses}
-            className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-2 cursor-pointer min-h-[44px]"
+            className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-2 cursor-pointer min-h-[44px]"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة قسم يدوياً</span>
@@ -399,47 +405,57 @@ export function DashboardView({
     (n) => n.stage === noticeStage
   );
 
+  // Proportional SVG progress ring math for Today Attendance Rate
+  const ringRadius = 18;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const clampedRate = Math.max(0, Math.min(100, today.attendanceRate));
+  const ringDashOffset =
+    ringCircumference - (clampedRate / 100) * ringCircumference;
+
+  const isSevereEscalation =
+    escalationSummary.strikeOffCount > 0 ||
+    escalationSummary.formalWarningCount > 0;
+
   return (
     <div className="space-y-6">
-      {/* Escalation Alert Banner when students reach Notice 1, Notice 2, Formal Warning, or Strike-off */}
+      {/* Priority Escalation Alert Bar */}
       {escalationSummary.activeAlertsCount > 0 && (
         <div
           role="status"
-          className={`border rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 ${
-            escalationSummary.strikeOffCount > 0 ||
-            escalationSummary.formalWarningCount > 0
-              ? 'bg-rose-50 border-rose-200'
-              : 'bg-amber-50 border-amber-200'
+          className={`border rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+            isSevereEscalation
+              ? 'bg-rose-50/90 border-rose-200'
+              : 'bg-amber-50/90 border-amber-200'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <ShieldAlert
-              className={`w-5 h-5 shrink-0 ${
-                escalationSummary.strikeOffCount > 0 ||
-                escalationSummary.formalWarningCount > 0
-                  ? 'text-rose-700'
-                  : 'text-amber-700'
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                isSevereEscalation
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-amber-100 text-amber-700'
               }`}
-            />
+            >
+              <ShieldAlert className="w-5 h-5" />
+            </div>
             <div className="text-sm text-slate-900">
-              <span className="font-semibold">
+              <span className="font-bold">
                 تنبيهات الغياب القانونية: {escalationSummary.activeAlertsCount}{' '}
                 {escalationSummary.activeAlertsCount === 1 ? 'تلميذ' : 'تلاميذ'}
               </span>
               <span className="text-slate-700 mr-2 text-xs sm:text-sm tabular-nums">
-                (إشعار 1: {escalationSummary.notice1Count} · إشعار 2:{' '}
+                إشعار 1: {escalationSummary.notice1Count} · إشعار 2:{' '}
                 {escalationSummary.notice2Count} · إعذار:{' '}
                 {escalationSummary.formalWarningCount} · الشطب:{' '}
-                {escalationSummary.strikeOffCount})
+                {escalationSummary.strikeOffCount}
               </span>
             </div>
           </div>
           <button
             type="button"
             onClick={scrollToAlerts}
-            className={`px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              escalationSummary.strikeOffCount > 0 ||
-              escalationSummary.formalWarningCount > 0
+            className={`h-9 px-4 text-xs font-semibold text-white rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.985] ${
+              isSevereEscalation
                 ? 'bg-rose-700 hover:bg-rose-800'
                 : 'bg-amber-700 hover:bg-amber-800'
             }`}
@@ -449,58 +465,92 @@ export function DashboardView({
         </div>
       )}
 
-      {/* 4-Column KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>نسبة الحضور اليوم</span>
-            <UserCheck className="w-4 h-4 text-teal-700" />
-          </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-slate-900 tabular-nums">
+      {/* 4-Column Architectural KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* KPI 1: Attendance Rate with Ring */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 text-slate-500 text-xs font-medium">
+              <UserCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <span>نسبة الحضور اليوم</span>
+            </div>
+            <div className="text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
               {today.attendanceRate}%
-            </span>
-            <span className="text-xs text-slate-500 tabular-nums">
-              {today.present} من أصل {today.totalMarked || analytics.totalStudents}
-            </span>
+            </div>
+            <div className="text-xs text-slate-500 tabular-nums">
+              {today.present} حاضر من {today.totalMarked || analytics.totalStudents}
+            </div>
           </div>
+          <svg
+            width="48"
+            height="48"
+            viewBox="0 0 48 48"
+            className="shrink-0 -rotate-90"
+            aria-hidden="true"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r={ringRadius}
+              fill="none"
+              stroke="#e2e8f0"
+              strokeWidth="4.5"
+            />
+            <circle
+              cx="24"
+              cy="24"
+              r={ringRadius}
+              fill="none"
+              stroke="#0f766e"
+              strokeWidth="4.5"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringDashOffset}
+              strokeLinecap="round"
+            />
+          </svg>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        {/* KPI 2: Today Unexcused Absences */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
             <span>الغيابات غير المبررة اليوم</span>
-            <UserX className="w-4 h-4 text-rose-700" />
+            <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center">
+              <UserX className="w-4 h-4" />
+            </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-rose-700 tabular-nums">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-3xl font-bold text-rose-700 tabular-nums tracking-tight">
               {today.absent}
             </span>
             <span className="text-xs text-slate-500 tabular-nums">
-              تلاميذ غائبون
+              متأخر: {today.late} · مبرر: {today.excused}
             </span>
           </div>
         </div>
 
+        {/* KPI 3: Legal Escalation Alerts */}
         <div
-          className={`bg-white border rounded-xl p-5 flex flex-col justify-between ${
+          className={`bg-white border rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between ${
             escalationSummary.activeAlertsCount > 0
-              ? 'border-rose-300'
-              : 'border-slate-200'
+              ? 'border-rose-300/90'
+              : 'border-slate-200/80'
           }`}
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
             <span>تنبيهات الغياب (3+ أيام)</span>
-            <ShieldAlert
-              className={`w-4 h-4 ${
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center ${
                 escalationSummary.activeAlertsCount > 0
-                  ? 'text-rose-700'
-                  : 'text-slate-400'
+                  ? 'bg-rose-50 text-rose-700'
+                  : 'bg-slate-100 text-slate-500'
               }`}
-            />
+            >
+              <ShieldAlert className="w-4 h-4" />
+            </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
             <span
-              className={`text-3xl font-bold tabular-nums ${
+              className={`text-3xl font-bold tabular-nums tracking-tight ${
                 escalationSummary.activeAlertsCount > 0
                   ? 'text-rose-700'
                   : 'text-slate-900'
@@ -518,29 +568,32 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        {/* KPI 4: Sessions Submitted Today */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
             <span>حصص التطبيق والمداومة اليوم</span>
-            <Smartphone className="w-4 h-4 text-teal-700" />
+            <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+              <Smartphone className="w-4 h-4" />
+            </div>
           </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-slate-900 tabular-nums">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-3xl font-bold text-slate-900 tabular-nums tracking-tight">
               {today.sessionsSubmittedToday}
             </span>
-            <span className="text-xs text-slate-500 whitespace-nowrap">
-              حصة مسجلة اليوم
+            <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+              {analytics.totalClasses} أقسام · {analytics.totalStudents} تلميذاً
             </span>
           </div>
         </div>
       </div>
 
-      {/* Main Grid: 7-Day Attendance Trend + Teacher App Live Sync Feed */}
+      {/* Main Grid: 7-Day Attendance Chart + Live Sync Feed */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* 7-Day Attendance Chart */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        {/* School-Week Attendance Trend */}
+        <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900">
                 منحنى الحضور خلال أيام الدراسة (الأحد – الخميس)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -548,78 +601,124 @@ export function DashboardView({
                 والسبت)
               </p>
             </div>
-            <div className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
-              {analytics.totalClasses} أقسام · {analytics.totalStudents} تلميذاً
+            <div className="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-xs bg-teal-700" />
+                90%+
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-xs bg-amber-600" />
+                75–89%
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-xs bg-rose-700" />
+                &lt;75%
+              </span>
             </div>
           </div>
 
-          <div className="py-6 flex-1 flex flex-col justify-end">
-            <div className="grid grid-cols-5 gap-3 sm:gap-5 items-end h-52 pt-6">
-              {trend7Days.map((day, idx) => {
-                const heightPct = day.rate !== null ? Math.max(day.rate, 8) : 6;
-                const isHovered = hoveredDayIndex === idx;
-                return (
-                  <div
-                    key={day.date}
-                    onMouseEnter={() => setHoveredDayIndex(idx)}
-                    onMouseLeave={() => setHoveredDayIndex(null)}
-                    className="flex flex-col items-center h-full justify-end gap-2 relative group"
-                  >
-                    {isHovered && (
-                      <div className="absolute -top-9 z-10 bg-slate-900 text-white text-[11px] px-2.5 py-1 rounded-md whitespace-nowrap tabular-nums">
-                        {day.rate !== null
-                          ? `${day.rate}% · ${day.absent} غياب`
-                          : 'لا توجد حصص'}
+          <div className="py-6 flex-1 flex flex-col justify-end relative">
+            {/* Subtle horizontal reference gridlines */}
+            <div className="relative h-48 pt-6">
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-6 bottom-10 flex flex-col justify-between pointer-events-none"
+              >
+                <div className="border-b border-dashed border-slate-200/80 w-full" />
+                <div className="border-b border-dashed border-slate-200/80 w-full" />
+                <div className="border-b border-slate-200 w-full" />
+              </div>
+
+              <div className="relative z-10 grid grid-cols-5 gap-3 sm:gap-5 items-end h-full">
+                {trend7Days.map((day, idx) => {
+                  const heightPct = day.rate !== null ? Math.max(day.rate, 8) : 6;
+                  const isHovered = hoveredDayIndex === idx;
+                  return (
+                    <div
+                      key={day.date}
+                      onMouseEnter={() => setHoveredDayIndex(idx)}
+                      onMouseLeave={() => setHoveredDayIndex(null)}
+                      className="flex flex-col items-center h-full justify-end gap-2 relative group"
+                    >
+                      {isHovered && (
+                        <div className="absolute -top-3 z-20 bg-slate-900 text-white text-[11px] px-2.5 py-1.5 rounded-lg whitespace-nowrap tabular-nums shadow-md">
+                          {day.rate !== null
+                            ? `${day.rate}% حضور · ${day.absent} غياب`
+                            : 'لا توجد حصص مسجلة'}
+                        </div>
+                      )}
+                      <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
+                        {day.rate !== null ? `${day.rate}%` : '—'}
+                      </span>
+                      <div className="w-full max-w-[42px] bg-slate-100/90 rounded-t-xl h-32 flex items-end overflow-hidden">
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className={`w-full rounded-t-xl transition-all duration-200 ${
+                            day.rate === null
+                              ? 'bg-slate-200'
+                              : day.rate >= 90
+                              ? 'bg-teal-700 group-hover:bg-teal-800'
+                              : day.rate >= 75
+                              ? 'bg-amber-600 group-hover:bg-amber-700'
+                              : 'bg-rose-700 group-hover:bg-rose-800'
+                          }`}
+                        />
                       </div>
-                    )}
-                    <span className="text-[11px] font-medium text-slate-600 tabular-nums">
-                      {day.rate !== null ? `${day.rate}%` : '—'}
-                    </span>
-                    <div className="w-full max-w-[38px] bg-slate-100 rounded-t-lg h-36 flex items-end overflow-hidden">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className={`w-full rounded-t-lg transition-all duration-200 ${
-                          day.rate === null
-                            ? 'bg-slate-200'
-                            : day.rate >= 90
-                            ? 'bg-teal-700'
-                            : day.rate >= 75
-                            ? 'bg-amber-600'
-                            : 'bg-rose-700'
-                        }`}
-                      />
+                      <div className="text-center">
+                        <div className="text-xs font-semibold text-slate-800">
+                          {formatShortDay(day.date)}
+                        </div>
+                        <div className="text-[11px] text-slate-400 tabular-nums">
+                          {day.date.slice(5)}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-center">
-                      <div className="text-xs font-medium text-slate-700">
-                        {formatShortDay(day.date)}
-                      </div>
-                      <div className="text-[11px] text-slate-400 tabular-nums">
-                        {day.date.slice(5)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           {/* Class Breakdown Summary Strip */}
           <div className="border-t border-slate-100 pt-4">
-            <h3 className="text-xs font-semibold text-slate-700 mb-3">
-              نسبة الانضباط حسب الأقسام
-            </h3>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-semibold text-slate-700">
+                نسبة الانضباط حسب الأقسام
+              </h3>
+              <button
+                type="button"
+                onClick={onNavigateClasses}
+                className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+              >
+                عرض كل الأقسام ({analytics.totalClasses})
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {classBreakdown.slice(0, 4).map((cls) => (
                 <div
                   key={cls.id}
-                  className="p-3 rounded-lg bg-slate-50 border border-slate-100"
+                  className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-2"
                 >
                   <div className="text-xs font-semibold text-slate-900 truncate">
                     {cls.name}
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>الحضور: {cls.attendanceRate}%</span>
-                    <span className="text-rose-700">{cls.absent} غياب</span>
+                  <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${Math.min(100, cls.attendanceRate)}%` }}
+                      className={`h-full rounded-full ${
+                        cls.attendanceRate >= 90
+                          ? 'bg-teal-700'
+                          : cls.attendanceRate >= 75
+                          ? 'bg-amber-600'
+                          : 'bg-rose-700'
+                      }`}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 tabular-nums">
+                    <span>{cls.attendanceRate}% حضور</span>
+                    <span className="text-rose-700 font-medium">
+                      {cls.absent} غياب
+                    </span>
                   </div>
                 </div>
               ))}
@@ -627,22 +726,25 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* Live Teacher App Submissions */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col">
+        {/* Live Teacher App & Duty Submissions */}
+        <section className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
           <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900">
                 الوارد من التطبيق والمداومة
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 آخر أوراق المناداة المرسلة من تطبيق الأساتذة ومشرفي التربية
               </p>
             </div>
+            <span className="text-xs font-mono-num text-slate-400 tabular-nums">
+              {recentSessions.length} حصص
+            </span>
           </div>
 
-          <div className="divide-y divide-slate-100 flex-1 overflow-y-auto mt-2">
+          <div className="divide-y divide-slate-100 flex-1 overflow-y-auto mt-1">
             {recentSessions.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-500">
+              <div className="py-14 text-center text-sm text-slate-500">
                 لم يتم إرسال أي حصة مناداة بعد.
               </div>
             ) : (
@@ -672,7 +774,7 @@ export function DashboardView({
                       <span aria-hidden="true">·</span>
                       <span>{formatArabicDate(sess.date)}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{sess.period}</span>
+                      <span dir="ltr">{sess.period}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
@@ -692,7 +794,7 @@ export function DashboardView({
                       onClick={() =>
                         onOpenLogsForSession(sess.classId, sess.date)
                       }
-                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                     >
                       عرض السجل
                     </button>
@@ -707,13 +809,15 @@ export function DashboardView({
       {/* 4-Stage Legal Absence Escalation Alerts Section */}
       <section
         id="absence-escalation-section"
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
-            <Bell className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+              <Bell className="w-4.5 h-4.5" />
+            </div>
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900">
                 تنبيهات وإشعارات غياب التلاميذ (السلم القانوني)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -725,70 +829,92 @@ export function DashboardView({
 
           <div className="text-xs text-slate-600 tabular-nums">
             بانتظار توثيق الإجراء:{' '}
-            <strong className="text-rose-700">
+            <strong className="text-rose-700 font-bold">
               {escalationSummary.pendingActionCount}
             </strong>
           </div>
         </div>
 
-        {/* 4-Stage Escalation Ladder Legend */}
+        {/* Interactive 4-Stage Escalation Filter Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/80">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
-              <span>01. إشعار 1</span>
-              <span className="tabular-nums">3 أيام غياب</span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              عند غياب التلميذ 3 أيام غير مبررة · المسجلون:{' '}
-              <strong className="text-slate-900 tabular-nums">
-                {escalationSummary.notice1Count}
-              </strong>
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-orange-50/50 border border-orange-200/80">
-            <div className="flex items-center justify-between text-xs font-semibold text-orange-800">
-              <span>02. إشعار 2</span>
-              <span className="tabular-nums">+7 أيام (10 أيام)</span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              إذا غاب 7 أيام بعد الإشعار الأول · المسجلون:{' '}
-              <strong className="text-slate-900 tabular-nums">
-                {escalationSummary.notice2Count}
-              </strong>
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-rose-50/50 border border-rose-200/80">
-            <div className="flex items-center justify-between text-xs font-semibold text-rose-800">
-              <span>03. إعذار</span>
-              <span className="tabular-nums">+15 يوماً (25 يوماً)</span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              15 يوماً بعد الإشعار الثاني · المسجلون:{' '}
-              <strong className="text-slate-900 tabular-nums">
-                {escalationSummary.formalWarningCount}
-              </strong>
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-rose-100/60 border border-rose-300">
-            <div className="flex items-center justify-between text-xs font-bold text-rose-900">
-              <span>04. الشطب</span>
-              <span className="tabular-nums">32 يوم غياب</span>
-            </div>
-            <p className="text-xs text-slate-700 mt-1">
-              عند بلوغ يوم 32 من الغياب غير المبرر · المسجلون:{' '}
-              <strong className="text-rose-900 tabular-nums">
-                {escalationSummary.strikeOffCount}
-              </strong>
-            </p>
-          </div>
+          {(
+            [
+              {
+                key: 'notice_1' as const,
+                step: '01. إشعار 1',
+                threshold: '3 أيام غياب',
+                desc: 'عند غياب التلميذ 3 أيام غير مبررة',
+                count: escalationSummary.notice1Count,
+                activeBg: 'bg-amber-50/90 border-amber-400',
+                idleBg: 'bg-amber-50/40 border-amber-200/80 hover:border-amber-300',
+                titleText: 'text-amber-800',
+              },
+              {
+                key: 'notice_2' as const,
+                step: '02. إشعار 2',
+                threshold: '+7 أيام (10 أيام)',
+                desc: 'إذا غاب 7 أيام بعد الإشعار الأول',
+                count: escalationSummary.notice2Count,
+                activeBg: 'bg-orange-50/90 border-orange-400',
+                idleBg: 'bg-orange-50/40 border-orange-200/80 hover:border-orange-300',
+                titleText: 'text-orange-800',
+              },
+              {
+                key: 'formal_warning' as const,
+                step: '03. إعذار',
+                threshold: '+15 يوماً (25 يوماً)',
+                desc: '15 يوماً بعد الإشعار الثاني',
+                count: escalationSummary.formalWarningCount,
+                activeBg: 'bg-rose-50/95 border-rose-400',
+                idleBg: 'bg-rose-50/40 border-rose-200/80 hover:border-rose-300',
+                titleText: 'text-rose-800',
+              },
+              {
+                key: 'strike_off' as const,
+                step: '04. الشطب',
+                threshold: '32 يوم غياب',
+                desc: 'عند بلوغ يوم 32 من الغياب غير المبرر',
+                count: escalationSummary.strikeOffCount,
+                activeBg: 'bg-rose-100/90 border-rose-500',
+                idleBg: 'bg-rose-100/45 border-rose-300/80 hover:border-rose-400',
+                titleText: 'text-rose-900',
+              },
+            ] as const
+          ).map((card) => {
+            const isSelected = stageFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() =>
+                  setStageFilter((prev) =>
+                    prev === card.key ? 'active' : card.key
+                  )
+                }
+                className={`p-3.5 rounded-xl border text-right transition-all cursor-pointer active:scale-[0.99] ${
+                  isSelected ? `${card.activeBg} shadow-xs` : card.idleBg
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between text-xs font-bold ${card.titleText}`}
+                >
+                  <span>{card.step}</span>
+                  <span className="tabular-nums">{card.threshold}</span>
+                </div>
+                <p className="text-xs text-slate-600 mt-1.5">
+                  {card.desc} · المسجلون:{' '}
+                  <strong className="text-slate-900 tabular-nums">
+                    {card.count}
+                  </strong>
+                </p>
+              </button>
+            );
+          })}
         </div>
 
         {/* Filter Bar + Search */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
                 {
@@ -821,9 +947,9 @@ export function DashboardView({
                 key={tab.id}
                 type="button"
                 onClick={() => setStageFilter(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
                   stageFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -839,42 +965,42 @@ export function DashboardView({
               value={alertSearch}
               onChange={(e) => setAlertSearch(e.target.value)}
               placeholder="بحث باسم التلميذ أو القسم..."
-              className="w-full pr-9 pl-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              className="w-full h-9 pr-9 pl-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
             />
           </div>
         </div>
 
         {displayedAlerts.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-500">
+          <div className="py-10 text-center text-sm text-slate-500">
             {stageFilter === 'active'
               ? 'لا يوجد أي تلميذ بلغ 3 أيام غياب غير مبررة حالياً.'
               : 'لا يوجد تلاميذ ضمن هذا التصنيف حالياً.'}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border border-slate-200/70 rounded-xl">
             <table className="w-full text-right border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-3">التلميذ</th>
-                  <th className="py-2.5 px-3">القسم</th>
-                  <th className="py-2.5 px-3">أيام الغياب</th>
-                  <th className="py-2.5 px-3">المرحلة القانونية</th>
-                  <th className="py-2.5 px-3">توثيق الإشعارات</th>
-                  <th className="py-2.5 px-3">ولي الأمر</th>
-                  <th className="py-2.5 px-3 text-left">إجراءات</th>
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-500">
+                  <th className="py-3 px-4">التلميذ</th>
+                  <th className="py-3 px-4">القسم</th>
+                  <th className="py-3 px-4">أيام الغياب</th>
+                  <th className="py-3 px-4">المرحلة القانونية</th>
+                  <th className="py-3 px-4">توثيق الإشعارات</th>
+                  <th className="py-3 px-4">ولي الأمر</th>
+                  <th className="py-3 px-4 text-left">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {displayedAlerts.map((st) => {
                   const rowBg =
                     st.escalationStage === 'strike_off'
-                      ? 'bg-rose-50/90 hover:bg-rose-50'
+                      ? 'bg-rose-50/80 hover:bg-rose-50'
                       : st.escalationStage === 'formal_warning'
-                      ? 'bg-rose-50/45 hover:bg-rose-50/75'
+                      ? 'bg-rose-50/40 hover:bg-rose-50/70'
                       : st.escalationStage === 'notice_2'
-                      ? 'bg-orange-50/40 hover:bg-orange-50/70'
+                      ? 'bg-orange-50/35 hover:bg-orange-50/65'
                       : st.escalationStage === 'notice_1'
-                      ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                      ? 'bg-amber-50/30 hover:bg-amber-50/60'
                       : 'hover:bg-slate-50/80';
 
                   const issuedSummary =
@@ -886,7 +1012,7 @@ export function DashboardView({
 
                   return (
                     <tr key={st.studentId} className={rowBg}>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900">
                           {st.studentName}
                         </div>
@@ -894,10 +1020,10 @@ export function DashboardView({
                           {st.studentCode}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-slate-700 text-xs sm:text-sm">
+                      <td className="py-3 px-4 text-slate-700 text-xs sm:text-sm">
                         {st.className}
                       </td>
-                      <td className="py-3 px-3 tabular-nums">
+                      <td className="py-3 px-4 tabular-nums">
                         <div className="font-bold text-rose-700">
                           {st.absentDaysCount}{' '}
                           {st.absentDaysCount === 1
@@ -913,8 +1039,8 @@ export function DashboardView({
                             : '—'}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
-                        {renderEscalationBadge(st.escalationStage)}
+                      <td className="py-3 px-4">
+                        {renderEscalationIndicator(st.escalationStage)}
                         {st.nextStage &&
                           st.daysToNextStage !== null &&
                           st.daysToNextStage > 0 && (
@@ -929,7 +1055,7 @@ export function DashboardView({
                             </div>
                           )}
                       </td>
-                      <td className="py-3 px-3 text-xs">
+                      <td className="py-3 px-4 text-xs">
                         {issuedSummary ? (
                           <div className="text-teal-800 font-medium">
                             موثق: {issuedSummary}
@@ -948,7 +1074,7 @@ export function DashboardView({
                           <span className="text-slate-400">لم يبلغ 3 أيام</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-slate-700 text-xs">
+                      <td className="py-3 px-4 text-slate-700 text-xs">
                         {st.guardianName && (
                           <div className="text-slate-600">{st.guardianName}</div>
                         )}
@@ -961,19 +1087,19 @@ export function DashboardView({
                           '—'
                         )}
                       </td>
-                      <td className="py-3 px-3 text-left">
+                      <td className="py-3 px-4 text-left">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => openNoticeModal(st)}
-                            className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]"
                           >
                             إصدار / طباعة
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenStudentLogs(st.studentName)}
-                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                           >
                             التبرير
                           </button>
@@ -989,12 +1115,14 @@ export function DashboardView({
       </section>
 
       {/* Dashboard Justification Center */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+      <section className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
-            <FileCheck2 className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+            <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+              <FileCheck2 className="w-4.5 h-4.5" />
+            </div>
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-bold text-slate-900">
                 تبرير الغيابات والتأخرات من لوحة التحكم
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -1003,33 +1131,33 @@ export function DashboardView({
               </p>
             </div>
           </div>
-          <span className="text-xs font-medium text-slate-600 tabular-nums">
+          <span className="text-xs font-semibold text-slate-600 tabular-nums">
             {pendingJustifications.length} حالة بانتظار التبرير
           </span>
         </div>
 
         {pendingJustifications.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-500">
+          <div className="py-10 text-center text-sm text-slate-500">
             لا توجد حالات غياب أو تأخر غير مبررة بانتظار المعالجة حالياً.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border border-slate-200/70 rounded-xl">
             <table className="w-full text-right border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-3">التلميذ</th>
-                  <th className="py-2.5 px-3">القسم</th>
-                  <th className="py-2.5 px-3">التاريخ والحصة</th>
-                  <th className="py-2.5 px-3">الحالة المرصودة</th>
-                  <th className="py-2.5 px-3">مسجل من طرف</th>
-                  <th className="py-2.5 px-3">هاتف الولي</th>
-                  <th className="py-2.5 px-3 text-left">التبرير</th>
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-500">
+                  <th className="py-3 px-4">التلميذ</th>
+                  <th className="py-3 px-4">القسم</th>
+                  <th className="py-3 px-4">التاريخ والحصة</th>
+                  <th className="py-3 px-4">الحالة المرصودة</th>
+                  <th className="py-3 px-4">مسجل من طرف</th>
+                  <th className="py-3 px-4">هاتف الولي</th>
+                  <th className="py-3 px-4 text-left">التبرير</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {pendingJustifications.map((item) => (
                   <tr key={item.recordId} className="hover:bg-slate-50/80">
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900">
                         {item.studentName}
                       </div>
@@ -1037,16 +1165,18 @@ export function DashboardView({
                         {item.studentCode}
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-slate-700 text-xs sm:text-sm">
+                    <td className="py-3 px-4 text-slate-700 text-xs sm:text-sm">
                       {item.className}
                     </td>
-                    <td className="py-3 px-3 tabular-nums">
+                    <td className="py-3 px-4 tabular-nums">
                       <div className="text-xs font-medium text-slate-800">
                         {formatArabicDate(item.date)}
                       </div>
-                      <div className="text-xs text-slate-400">{item.period}</div>
+                      <div className="text-xs text-slate-400" dir="ltr">
+                        {item.period}
+                      </div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-4">
                       {item.status === 'late' ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 whitespace-nowrap">
                           <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -1059,17 +1189,17 @@ export function DashboardView({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-xs text-slate-600">
+                    <td className="py-3 px-4 text-xs text-slate-600">
                       {item.recordedByName}
                     </td>
-                    <td className="py-3 px-3 text-xs text-slate-600 font-mono-num">
+                    <td className="py-3 px-4 text-xs text-slate-600 font-mono-num">
                       <span dir="ltr">{item.guardianPhone || '—'}</span>
                     </td>
-                    <td className="py-3 px-3 text-left">
+                    <td className="py-3 px-4 text-left">
                       <button
                         type="button"
                         onClick={() => openJustificationModal(item)}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]"
                       >
                         تبرير
                       </button>
@@ -1084,8 +1214,8 @@ export function DashboardView({
 
       {/* Inline Justification Modal */}
       {justifyingItem && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -1099,7 +1229,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => setJustifyingItem(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -1107,7 +1237,7 @@ export function DashboardView({
             </div>
 
             {justifyError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {justifyError}
               </div>
             )}
@@ -1125,10 +1255,10 @@ export function DashboardView({
                       key={st}
                       type="button"
                       onClick={() => setJustifyStatus(st)}
-                      className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      className={`h-10 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                         justifyStatus === st
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                          : 'bg-slate-50/60 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
                       {STATUS_LABELS[st]}
@@ -1147,7 +1277,7 @@ export function DashboardView({
                       key={preset}
                       type="button"
                       onClick={() => setJustifyText(preset)}
-                      className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors cursor-pointer"
+                      className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
                     >
                       {preset}
                     </button>
@@ -1158,7 +1288,7 @@ export function DashboardView({
                   value={justifyText}
                   onChange={(e) => setJustifyText(e.target.value)}
                   placeholder="مثال: شهادة طبية، عذر عائلي..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
@@ -1166,14 +1296,14 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={() => setJustifyingItem(null)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={savingJustification}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {savingJustification ? 'جاري الحفظ...' : 'اعتماد التبرير'}
                 </button>
@@ -1185,8 +1315,8 @@ export function DashboardView({
 
       {/* Legal Notice Documentation & Official Print Modal */}
       {activeNoticeStudent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -1200,7 +1330,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => setNoticeModalStudentId(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
@@ -1208,12 +1338,12 @@ export function DashboardView({
             </div>
 
             {noticeError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {noticeError}
               </div>
             )}
             {noticeFeedback && (
-              <div className="p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-xs flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
                 <span>{noticeFeedback}</span>
               </div>
@@ -1239,9 +1369,9 @@ export function DashboardView({
                       key={stageKey}
                       type="button"
                       onClick={() => handleSelectNoticeStage(stageKey)}
-                      className={`p-2.5 text-right rounded-lg border transition-colors cursor-pointer ${
+                      className={`p-2.5 text-right rounded-xl border transition-all cursor-pointer ${
                         isSelected
-                          ? 'bg-teal-700 text-white border-teal-700'
+                          ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
                           : isReached
                           ? 'bg-white text-slate-900 border-slate-300 hover:bg-slate-50'
                           : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
@@ -1267,7 +1397,7 @@ export function DashboardView({
             </div>
 
             {/* Optional Official Letterhead Inputs (Not printed) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   مديرية التربية لولاية
@@ -1280,7 +1410,7 @@ export function DashboardView({
                     localStorage.setItem('hader_doc_wilaya', e.target.value);
                   }}
                   placeholder="مثال: قسنطينة"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
               <div>
@@ -1295,7 +1425,7 @@ export function DashboardView({
                     localStorage.setItem('hader_doc_school', e.target.value);
                   }}
                   placeholder="مثال: بن لحرش عمار"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
               <div>
@@ -1310,7 +1440,7 @@ export function DashboardView({
                     localStorage.setItem('hader_doc_city', e.target.value);
                   }}
                   placeholder="مثال: ابن باديس"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
               <div>
@@ -1322,7 +1452,7 @@ export function DashboardView({
                   value={docRefNumber}
                   onChange={(e) => setDocRefNumber(e.target.value)}
                   placeholder="مثال: 14"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
               <div>
@@ -1335,7 +1465,7 @@ export function DashboardView({
                   onChange={(e) => setDocBirthDate(e.target.value)}
                   placeholder="YYYY/MM/DD"
                   dir="ltr"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700 text-right"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-right"
                 />
               </div>
               <div>
@@ -1347,12 +1477,12 @@ export function DashboardView({
                   value={docGuardianAddress}
                   onChange={(e) => setDocGuardianAddress(e.target.value)}
                   placeholder="العنوان أو الهاتف"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-700"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
                 />
               </div>
             </div>
 
-            {/* Official Document Preview Matching Standard Algerian School Notice Layout */}
+            {/* Official Document Preview Matching Standard Algerian School Notice Layout (Preserved) */}
             {(() => {
               const now = new Date();
               const currentYear = now.getFullYear();
@@ -1583,12 +1713,12 @@ export function DashboardView({
                   value={noticeNotes}
                   onChange={(e) => setNoticeNotes(e.target.value)}
                   placeholder="مثال: سُلّم الإشعار لولي الأمر يدوياً أو عبر البريد المضمون رقم..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
               {existingNoticeForSelectedStage && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                   <span>
                     موثق بتاريخ{' '}
                     <strong className="text-slate-900">
@@ -1599,17 +1729,41 @@ export function DashboardView({
                     بواسطة {existingNoticeForSelectedStage.issuedByName} (عند{' '}
                     {existingNoticeForSelectedStage.absentDaysAtIssue} أيام غياب)
                   </span>
-                  <button
-                    type="button"
-                    disabled={savingNotice}
-                    onClick={() =>
-                      handleDeleteNotice(existingNoticeForSelectedStage.id)
-                    }
-                    className="inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>إلغاء التوثيق</span>
-                  </button>
+                  {confirmDeleteNoticeId === existingNoticeForSelectedStage.id ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={savingNotice}
+                        onClick={() =>
+                          handleDeleteNotice(existingNoticeForSelectedStage.id)
+                        }
+                        className="px-2.5 py-1 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer disabled:opacity-50"
+                      >
+                        تأكيد الإلغاء
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteNoticeId(null)}
+                        className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+                      >
+                        تراجع
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingNotice}
+                      onClick={() =>
+                        setConfirmDeleteNoticeId(
+                          existingNoticeForSelectedStage.id
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>إلغاء التوثيق</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1617,7 +1771,7 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="h-10 px-4 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   <span>طباعة الوثيقة</span>
@@ -1627,14 +1781,14 @@ export function DashboardView({
                   <button
                     type="button"
                     onClick={() => setNoticeModalStudentId(null)}
-                    className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                   >
                     إغلاق
                   </button>
                   <button
                     type="submit"
                     disabled={savingNotice}
-                    className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                    className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                   >
                     {savingNotice
                       ? 'جاري التوثيق...'
@@ -1651,4 +1805,3 @@ export function DashboardView({
     </div>
   );
 }
-

@@ -7,6 +7,8 @@ import {
   Copy,
   DoorOpen,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
   Plus,
   RefreshCw,
@@ -48,6 +50,14 @@ export function TeachersView({
     'accounts'
   );
 
+  // Inline delete confirmations
+  const [confirmDeleteTeacherId, setConfirmDeleteTeacherId] = useState<
+    number | null
+  >(null);
+  const [confirmDeleteSubId, setConfirmDeleteSubId] = useState<number | null>(
+    null
+  );
+
   // Account Create / Edit Modal
   const [showModal, setShowModal] = useState(false);
   const [editingTeacher, setEditingTeacher] =
@@ -57,6 +67,7 @@ export function TeachersView({
   const [subject, setSubject] = useState('');
   const [assignedClassIds, setAssignedClassIds] = useState<number[]>([]);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +248,7 @@ export function TeachersView({
     setSubject('');
     setAssignedClassIds([]);
     setPassword('');
+    setShowPassword(false);
     setIsActive(true);
     setError(null);
     setShowModal(true);
@@ -249,6 +261,7 @@ export function TeachersView({
     setSubject(t.subject);
     setAssignedClassIds(t.assignedClassIds || []);
     setPassword('');
+    setShowPassword(false);
     setIsActive(t.isActive);
     setError(null);
     setShowModal(true);
@@ -303,6 +316,7 @@ export function TeachersView({
     setError(null);
     try {
       await apiRequest(`/api/teachers/${teacherId}`, { method: 'DELETE' });
+      setConfirmDeleteTeacherId(null);
       await Promise.all([
         onRefreshTeachers(),
         loadAllSchedules(),
@@ -445,7 +459,9 @@ export function TeachersView({
           notes: subNotes.trim(),
         }),
       });
-      setSubSuccess('تم تسجيل تعويض الحصة بنجاح وسيتزامن مباشرة مع تطبيق هاتف الأستاذ.');
+      setSubSuccess(
+        'تم تسجيل تعويض الحصة بنجاح وسيتزامن مباشرة مع تطبيق هاتف الأستاذ.'
+      );
       setSubNotes('');
       setSubOriginalDate('');
       setSubOriginalPeriod('');
@@ -461,6 +477,7 @@ export function TeachersView({
     setSubError(null);
     try {
       await apiRequest(`/api/substitutions/${id}`, { method: 'DELETE' });
+      setConfirmDeleteSubId(null);
       await Promise.all([loadSubstitutions(), loadFreeSlots(subDate)]);
     } catch (err: any) {
       setSubError(err.message || 'تعذر إلغاء تعويض الحصة.');
@@ -513,13 +530,13 @@ export function TeachersView({
   return (
     <div className="space-y-5">
       {/* Header Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <CalendarClock className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-display text-sm font-bold text-slate-900">
               حسابات الأساتذة والتوقيت الأسبوعي وتعويض الحصص
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -534,7 +551,7 @@ export function TeachersView({
           <button
             type="button"
             onClick={() => setShowApiModal(true)}
-            className="px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Code2 className="w-3.5 h-3.5" />
             <span>ربط تطبيق الأساتذة (API)</span>
@@ -543,7 +560,7 @@ export function TeachersView({
           <button
             type="button"
             onClick={openCreateModal}
-            className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.985]"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة أستاذ</span>
@@ -552,13 +569,13 @@ export function TeachersView({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/60 rounded-xl w-fit">
         <button
           type="button"
           onClick={() => setSubTab('accounts')}
-          className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+          className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
             subTab === 'accounts'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-white text-slate-900 shadow-xs font-semibold'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -567,9 +584,9 @@ export function TeachersView({
         <button
           type="button"
           onClick={() => setSubTab('timetable')}
-          className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+          className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
             subTab === 'timetable'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-white text-slate-900 shadow-xs font-semibold'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -578,9 +595,9 @@ export function TeachersView({
         <button
           type="button"
           onClick={() => setSubTab('substitutions')}
-          className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+          className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
             subTab === 'substitutions'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-white text-slate-900 shadow-xs font-semibold'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -589,18 +606,18 @@ export function TeachersView({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
           {error}
         </div>
       )}
 
       {/* SUB-TAB 1: TEACHERS ACCOUNTS TABLE */}
       {subTab === 'accounts' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-500">
                   <th className="py-3 px-4">الاسم الكامل</th>
                   <th className="py-3 px-4">اسم المستخدم</th>
                   <th className="py-3 px-4">المادة</th>
@@ -691,7 +708,7 @@ export function TeachersView({
                                 setSelectedScheduleTeacherId(t.id);
                                 setSubTab('timetable');
                               }}
-                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-xl cursor-pointer"
                               title="تعديل التوقيت الأسبوعي"
                             >
                               <CalendarClock className="w-4 h-4" />
@@ -699,19 +716,40 @@ export function TeachersView({
                             <button
                               type="button"
                               onClick={() => openEditModal(t)}
-                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-xl cursor-pointer"
                               title="تعديل الحساب أو تغيير كلمة المرور"
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(t.id)}
-                              className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="حذف الحساب"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {confirmDeleteTeacherId === t.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(t.id)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
+                                >
+                                  تأكيد
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDeleteTeacherId(null)
+                                  }
+                                  className="px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  إلغاء
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTeacherId(t.id)}
+                                className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer"
+                                title="حذف الحساب"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -726,7 +764,7 @@ export function TeachersView({
 
       {/* SUB-TAB 2: WEEKLY TIMETABLE GRID */}
       {subTab === 'timetable' && (
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div>
@@ -748,7 +786,7 @@ export function TeachersView({
                       e.target.value ? Number(e.target.value) : null
                     )
                   }
-                  className="min-w-[240px] px-3 py-2 text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="min-w-[240px] h-10 px-3 text-sm font-medium bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 >
                   {teachers.length === 0 ? (
                     <option value="">لا يوجد أساتذة مسجلون</option>
@@ -786,7 +824,7 @@ export function TeachersView({
               type="button"
               onClick={loadAllSchedules}
               disabled={loadingSchedules}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 px-3.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${
@@ -810,7 +848,7 @@ export function TeachersView({
             <div className="overflow-x-auto">
               <table className="w-full text-right border-collapse min-w-[780px]">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-600">
                     <th className="py-3 px-3 w-32">الحصة الزمنية</th>
                     {SCHOOL_WEEK_DAYS.map((day) => (
                       <th key={day.dayOfWeek} className="py-3 px-3 text-center">
@@ -821,8 +859,8 @@ export function TeachersView({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {PERIOD_OPTIONS.map((period) => (
-                    <tr key={period} className="hover:bg-slate-50/40">
-                      <td className="py-3 px-3 font-semibold text-slate-700 tabular-nums whitespace-nowrap bg-slate-50/50 border-l border-slate-100">
+                    <tr key={period} className="hover:bg-slate-50/30">
+                      <td className="py-3 px-3 font-semibold text-slate-700 tabular-nums whitespace-nowrap bg-slate-50/60 border-l border-slate-100">
                         <span dir="ltr">{period}</span>
                       </td>
                       {SCHOOL_WEEK_DAYS.map((day) => {
@@ -840,7 +878,7 @@ export function TeachersView({
                                 onClick={() =>
                                   openSlotEditor(day.dayOfWeek, period)
                                 }
-                                className="w-full text-right p-2.5 rounded-lg border border-teal-200 bg-teal-50/70 hover:bg-teal-50 transition-colors cursor-pointer space-y-1"
+                                className="w-full text-right p-2.5 rounded-xl border border-teal-200/90 bg-teal-50/60 hover:bg-teal-50 transition-all cursor-pointer space-y-1 active:scale-[0.985]"
                               >
                                 <div className="font-bold text-slate-900 truncate">
                                   {slot.className}
@@ -863,7 +901,7 @@ export function TeachersView({
                                 onClick={() =>
                                   openSlotEditor(day.dayOfWeek, period)
                                 }
-                                className="w-full min-h-[62px] rounded-lg border border-dashed border-slate-200 text-slate-400 hover:border-teal-600 hover:text-teal-700 hover:bg-slate-50 transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer"
+                                className="w-full min-h-[64px] rounded-xl border border-dashed border-slate-200 text-slate-400 hover:border-teal-600 hover:text-teal-700 hover:bg-slate-50 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span className="text-[11px]">حصة فراغ</span>
@@ -879,7 +917,7 @@ export function TeachersView({
             </div>
           )}
 
-          <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
             <span>
               يُطبّق هذا التوقيت مباشرة على تطبيق الهاتف الخاص بالأستاذ لمطابقة
               القسم والحجرة حسب الساعة الحالية.
@@ -896,7 +934,7 @@ export function TeachersView({
             {/* Compensation Form */}
             <form
               onSubmit={handleCreateSubstitution}
-              className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+              className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4"
             >
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                 <ArrowLeftRight className="w-4 h-4 text-teal-700" />
@@ -906,12 +944,12 @@ export function TeachersView({
               </div>
 
               {subError && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                   {subError}
                 </div>
               )}
               {subSuccess && (
-                <div className="p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-xs">
+                <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs">
                   {subSuccess}
                 </div>
               )}
@@ -924,10 +962,10 @@ export function TeachersView({
                   <button
                     type="button"
                     onClick={() => setSubReasonType('absent_teacher')}
-                    className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    className={`h-10 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                       subReasonType === 'absent_teacher'
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                        : 'bg-slate-50/70 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     غياب أستاذ آخر
@@ -939,10 +977,10 @@ export function TeachersView({
                       setSubAbsentTeacherId('');
                       setSubAbsentTeacherName('');
                     }}
-                    className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    className={`h-10 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                       subReasonType === 'free_slot'
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                        : 'bg-slate-50/70 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     حصة فراغ في القسم
@@ -966,7 +1004,7 @@ export function TeachersView({
                         setSubSubject(found.subject || '');
                       }
                     }}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                   >
                     {teachers.length === 0 ? (
                       <option value="">لا يوجد أساتذة</option>
@@ -989,7 +1027,7 @@ export function TeachersView({
                     required
                     value={subDate}
                     onChange={(e) => setSubDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
                   />
                 </div>
               </div>
@@ -1016,7 +1054,7 @@ export function TeachersView({
                         setSubRoom(cls.room || '');
                       }
                     }}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                   >
                     {classes.map((cls) => (
                       <option key={cls.id} value={String(cls.id)}>
@@ -1034,7 +1072,7 @@ export function TeachersView({
                     required
                     value={subPeriod}
                     onChange={(e) => setSubPeriod(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
                   >
                     {PERIOD_OPTIONS.map((p) => (
                       <option key={p} value={p}>
@@ -1059,7 +1097,7 @@ export function TeachersView({
                         const t = teachers.find((x) => x.id === tid);
                         if (t) setSubAbsentTeacherName(t.fullName);
                       }}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                      className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                     >
                       <option value="">— اختر أو اكتب يدوياً —</option>
                       {teachers.map((t) => (
@@ -1079,7 +1117,7 @@ export function TeachersView({
                       value={subAbsentTeacherName}
                       onChange={(e) => setSubAbsentTeacherName(e.target.value)}
                       placeholder="اسم الأستاذ الغائب"
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                      className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                     />
                   </div>
                 </div>
@@ -1095,7 +1133,7 @@ export function TeachersView({
                     value={subRoom}
                     onChange={(e) => setSubRoom(e.target.value)}
                     placeholder="مثال: قاعة 04 / مخبر 1"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                   />
                 </div>
                 <div>
@@ -1105,7 +1143,7 @@ export function TeachersView({
                   <select
                     value={subSubject}
                     onChange={(e) => setSubSubject(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                   >
                     <option value="">— مادة الأستاذ —</option>
                     {MIDDLE_SCHOOL_SUBJECTS.map((subj) => (
@@ -1126,7 +1164,7 @@ export function TeachersView({
                     type="date"
                     value={subOriginalDate}
                     onChange={(e) => setSubOriginalDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
                   />
                 </div>
                 <div>
@@ -1136,7 +1174,7 @@ export function TeachersView({
                   <select
                     value={subOriginalPeriod}
                     onChange={(e) => setSubOriginalPeriod(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+                    className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
                   >
                     <option value="">— غير محدد —</option>
                     {PERIOD_OPTIONS.map((p) => (
@@ -1157,21 +1195,23 @@ export function TeachersView({
                   value={subNotes}
                   onChange={(e) => setSubNotes(e.target.value)}
                   placeholder="مثال: تعويض حصة الرياضيات في ساعة الفراغ..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 />
               </div>
 
               <button
                 type="submit"
-                disabled={savingSub || teachers.length === 0 || classes.length === 0}
-                className="w-full min-h-[42px] px-4 py-2.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                disabled={
+                  savingSub || teachers.length === 0 || classes.length === 0
+                }
+                className="w-full h-11 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all cursor-pointer disabled:opacity-60 active:scale-[0.985]"
               >
                 {savingSub ? 'جاري تسجيل التعويض...' : 'حفظ تعويض الحصة'}
               </button>
             </form>
 
             {/* Class Free Slots & Occupied Teacher Slots Inspector */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-sm font-bold text-slate-900">
@@ -1189,7 +1229,7 @@ export function TeachersView({
                   type="button"
                   onClick={() => loadFreeSlots(subDate)}
                   disabled={loadingFreeSlots}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer flex items-center gap-1.5"
+                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-1.5"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${
@@ -1211,7 +1251,7 @@ export function TeachersView({
                     {[1, 2, 3].map((i) => (
                       <div
                         key={i}
-                        className="h-16 bg-slate-100 rounded-lg animate-pulse"
+                        className="h-16 bg-slate-100 rounded-xl animate-pulse"
                       />
                     ))}
                   </div>
@@ -1247,7 +1287,7 @@ export function TeachersView({
                               onClick={() =>
                                 handleSelectFreePeriodQuick(cls, fp)
                               }
-                              className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 cursor-pointer tabular-nums"
+                              className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 cursor-pointer tabular-nums"
                               dir="ltr"
                             >
                               {fp}
@@ -1268,7 +1308,7 @@ export function TeachersView({
                               onClick={() =>
                                 handleSelectOccupiedSlotForAbsence(cls, occ)
                               }
-                              className="px-2.5 py-1 text-[11px] rounded-md bg-slate-50 text-slate-700 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 cursor-pointer tabular-nums"
+                              className="px-2.5 py-1 text-[11px] rounded-lg bg-slate-50 text-slate-700 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 cursor-pointer tabular-nums"
                               title="اضغط لاختيار هذه الحصة لتعويض الأستاذ عند غيابه"
                             >
                               <span dir="ltr" className="font-semibold">
@@ -1288,7 +1328,7 @@ export function TeachersView({
           </div>
 
           {/* Substitutions Log Table */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-sm font-bold text-slate-900">
@@ -1303,7 +1343,7 @@ export function TeachersView({
                 type="button"
                 onClick={loadSubstitutions}
                 disabled={loadingSubs}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer flex items-center gap-1.5"
+                className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-1.5"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${loadingSubs ? 'animate-spin' : ''}`}
@@ -1315,7 +1355,7 @@ export function TeachersView({
             <div className="overflow-x-auto">
               <table className="w-full text-right border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-500">
                     <th className="py-3 px-4">التاريخ والحصة</th>
                     <th className="py-3 px-4">الأستاذ المعوِّض</th>
                     <th className="py-3 px-4">القسم والحجرة</th>
@@ -1389,14 +1429,33 @@ export function TeachersView({
                             '—'}
                         </td>
                         <td className="py-3 px-4 text-left">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSubstitution(sub.id)}
-                            className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
-                            title="إلغاء التعويض"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {confirmDeleteSubId === sub.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSubstitution(sub.id)}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
+                              >
+                                تأكيد
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSubId(null)}
+                                className="px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              >
+                                تراجع
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSubId(sub.id)}
+                              className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer"
+                              title="إلغاء التعويض"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1410,8 +1469,8 @@ export function TeachersView({
 
       {/* Timetable Slot Editor Modal */}
       {slotModalOpen && selectedScheduleTeacher && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -1429,14 +1488,14 @@ export function TeachersView({
               <button
                 type="button"
                 onClick={() => setSlotModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {slotError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {slotError}
               </div>
             )}
@@ -1457,7 +1516,7 @@ export function TeachersView({
                       setSlotRoom(cls.room);
                     }
                   }}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 >
                   {classes.map((cls) => {
                     const conflict = slotConflictMapForSelectedSlot.get(cls.id);
@@ -1487,7 +1546,7 @@ export function TeachersView({
                   value={slotRoom}
                   onChange={(e) => setSlotRoom(e.target.value)}
                   placeholder="مثال: قاعة 04 / مخبر الفيزياء / ورشة الإعلام الآلي"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 />
               </div>
 
@@ -1498,7 +1557,7 @@ export function TeachersView({
                 <select
                   value={slotSubject}
                   onChange={(e) => setSlotSubject(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 >
                   <option value="">— مادة الأستاذ الافتراضية —</option>
                   {slotSubject &&
@@ -1523,7 +1582,7 @@ export function TeachersView({
                         slotExistingId
                       )
                     }
-                    className="px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer flex items-center gap-1"
+                    className="h-10 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>تفريغ الحصة</span>
@@ -1536,14 +1595,14 @@ export function TeachersView({
                   <button
                     type="button"
                     onClick={() => setSlotModalOpen(false)}
-                    className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                   >
                     إلغاء
                   </button>
                   <button
                     type="submit"
                     disabled={savingSlot}
-                    className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                    className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                   >
                     {savingSlot ? 'جاري الحفظ...' : 'حفظ الحصة'}
                   </button>
@@ -1556,8 +1615,8 @@ export function TeachersView({
 
       {/* Create / Edit Teacher Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-teal-700" />
@@ -1570,14 +1629,14 @@ export function TeachersView({
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {error && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {error}
               </div>
             )}
@@ -1593,7 +1652,7 @@ export function TeachersView({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="مثال: الأستاذ خالد منصوري"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 transition-all"
                 />
               </div>
 
@@ -1609,7 +1668,7 @@ export function TeachersView({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="khaled"
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
+                    className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 focus:ring-3 focus:ring-teal-700/10 text-left transition-all"
                   />
                 </div>
               )}
@@ -1625,7 +1684,7 @@ export function TeachersView({
                   id="teacher-subject-select"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 >
                   <option value="">— اختر المادة الدراسية —</option>
                   {subject && !MIDDLE_SCHOOL_SUBJECTS.includes(subject) && (
@@ -1664,7 +1723,7 @@ export function TeachersView({
                 </div>
 
                 {classes.length === 0 ? (
-                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
                     لا توجد أقسام مسجلة بعد. أضف الأقسام من تبويب «الأقسام والتلاميذ»
                     ثم أسندها للأستاذ هنا.
                   </p>
@@ -1675,7 +1734,7 @@ export function TeachersView({
                       return (
                         <label
                           key={cls.id}
-                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                          className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
                             checked
                               ? 'bg-teal-50/80 border-teal-700 text-teal-900'
                               : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -1709,16 +1768,32 @@ export function TeachersView({
                     ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)'
                     : 'كلمة المرور'}
                 </label>
-                <input
-                  type="password"
-                  required={!editingTeacher}
-                  minLength={4}
-                  dir="ltr"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required={!editingTeacher}
+                    minLength={4}
+                    dir="ltr"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full h-10 pr-3 pl-10 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 text-left transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={
+                      showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'
+                    }
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {editingTeacher && (
@@ -1737,14 +1812,14 @@ export function TeachersView({
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {saving ? 'جاري الحفظ...' : 'حفظ الحساب'}
                 </button>
@@ -1756,8 +1831,8 @@ export function TeachersView({
 
       {/* External Mobile App API Connection Modal */}
       {showApiModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Code2 className="w-4 h-4 text-teal-700" />
@@ -1768,7 +1843,7 @@ export function TeachersView({
               <button
                 type="button"
                 onClick={() => setShowApiModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1793,7 +1868,7 @@ export function TeachersView({
                   readOnly
                   dir="ltr"
                   value={resolvedApiBaseUrl}
-                  className="flex-1 px-3 py-2 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg text-left"
+                  className="flex-1 h-9 px-3 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-left"
                 />
                 <button
                   type="button"
@@ -1806,7 +1881,7 @@ export function TeachersView({
                       // ignore
                     }
                   }}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer whitespace-nowrap"
+                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {copiedBaseUrl ? 'تم النسخ' : 'نسخ'}
                 </button>
@@ -1881,7 +1956,7 @@ export function TeachersView({
                     // ignore
                   }
                 }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer flex items-center gap-1.5"
+                className="h-10 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer flex items-center gap-1.5 active:scale-[0.985]"
               >
                 {copiedPrompt ? (
                   <>
@@ -1899,7 +1974,7 @@ export function TeachersView({
               <button
                 type="button"
                 onClick={() => setShowApiModal(false)}
-                className="px-5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                className="h-10 px-5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 إغلاق
               </button>

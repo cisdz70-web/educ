@@ -7,6 +7,8 @@ import {
   Code2,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   FileCheck2,
   KeyRound,
   Plus,
@@ -58,12 +60,12 @@ const STATUS_BUTTONS: Array<{
   {
     id: 'absent',
     label: 'غائب',
-    activeClass: 'bg-rose-700 text-white border-rose-700',
+    activeClass: 'bg-rose-700 text-white border-rose-700 shadow-xs',
   },
   {
     id: 'late',
     label: 'متأخر',
-    activeClass: 'bg-amber-600 text-white border-amber-600',
+    activeClass: 'bg-amber-600 text-white border-amber-600 shadow-xs',
   },
 ];
 
@@ -121,9 +123,13 @@ export function SupervisorDutyView({
   const [supUsername, setSupUsername] = useState('');
   const [supRoleTitle, setSupRoleTitle] = useState('مشرف تربية');
   const [supPassword, setSupPassword] = useState('');
+  const [showSupPassword, setShowSupPassword] = useState(false);
   const [supIsActive, setSupIsActive] = useState(true);
   const [savingSup, setSavingSup] = useState(false);
   const [supError, setSupError] = useState<string | null>(null);
+  const [confirmDeleteSupId, setConfirmDeleteSupId] = useState<number | null>(
+    null
+  );
 
   const [showApiModal, setShowApiModal] = useState(false);
   const [copiedBaseUrl, setCopiedBaseUrl] = useState(false);
@@ -147,7 +153,6 @@ export function SupervisorDutyView({
     [classes, selectedClassId]
   );
 
-  // Sync default subject when class changes
   useEffect(() => {
     if (selectedClass) {
       setSubject(selectedClass.subject || '');
@@ -250,7 +255,6 @@ export function SupervisorDutyView({
     setRoster((prev) =>
       prev.map((entry) => {
         if (entry.student.id !== studentId) return entry;
-        // Justified records are managed in the Admin Dashboard
         if (entry.status === 'excused') return entry;
         const nextStatus: AttendanceStatus =
           entry.status === targetStatus ? 'present' : targetStatus;
@@ -348,6 +352,7 @@ export function SupervisorDutyView({
     setSupUsername('');
     setSupRoleTitle('مشرف تربية');
     setSupPassword('');
+    setShowSupPassword(false);
     setSupIsActive(true);
     setSupError(null);
     setShowSupModal(true);
@@ -359,6 +364,7 @@ export function SupervisorDutyView({
     setSupUsername(sup.username);
     setSupRoleTitle(sup.subject || 'مشرف تربية');
     setSupPassword('');
+    setShowSupPassword(false);
     setSupIsActive(sup.isActive);
     setSupError(null);
     setShowSupModal(true);
@@ -405,6 +411,7 @@ export function SupervisorDutyView({
       await apiRequest(`/api/supervisors/${supervisorId}`, {
         method: 'DELETE',
       });
+      setConfirmDeleteSupId(null);
       await onDataUpdated();
     } catch (err: any) {
       setSupError(err.message || 'تعذر حذف حساب مشرف التربية.');
@@ -455,10 +462,10 @@ export function SupervisorDutyView({
   };
 
   const renderIncomingDutySection = () => (
-    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+    <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h3 className="font-display text-base font-semibold text-slate-900">
+          <h3 className="font-display text-base font-bold text-slate-900">
             الوارد في قسم المداومة (من التطبيق والمنصة)
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -475,13 +482,13 @@ export function SupervisorDutyView({
             }}
             className="relative w-full sm:w-64"
           >
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={dutySearch}
               onChange={(e) => setDutySearch(e.target.value)}
-              placeholder="بحث بالأستاذ الغائب أو مشرف التربية أو القسم..."
-              className="w-full pr-9 pl-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              placeholder="بحث بالأستاذ الغائب أو المشرف أو القسم..."
+              className="w-full h-9 pr-10 pl-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
             />
           </form>
 
@@ -490,14 +497,14 @@ export function SupervisorDutyView({
             value={dutyDateFilter}
             onChange={(e) => setDutyDateFilter(e.target.value)}
             aria-label="تصفية سجل المداومة حسب التاريخ"
-            className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+            className="h-9 px-3 text-xs bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
           />
 
           {dutyDateFilter && (
             <button
               type="button"
               onClick={() => setDutyDateFilter('')}
-              className="px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900 bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap"
+              className="h-9 px-3 text-xs text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
             >
               الكل
             </button>
@@ -507,7 +514,7 @@ export function SupervisorDutyView({
             type="button"
             onClick={() => loadDutySessions(dutySearch, dutyDateFilter)}
             disabled={loadingDutySessions}
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 px-3.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loadingDutySessions ? 'animate-spin' : ''}`}
@@ -517,10 +524,10 @@ export function SupervisorDutyView({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
         <table className="w-full text-right border-collapse">
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+          <thead className="sticky top-0 z-10">
+            <tr className="border-b border-slate-200 bg-slate-50/95 backdrop-blur-xs text-xs font-semibold text-slate-500">
               <th className="py-3 px-4">التاريخ والحصة</th>
               <th className="py-3 px-4">القسم والمادة</th>
               <th className="py-3 px-4">الأستاذ الغائب</th>
@@ -535,7 +542,7 @@ export function SupervisorDutyView({
               [1, 2, 3].map((i) => (
                 <tr key={i}>
                   <td colSpan={7} className="py-3.5 px-4">
-                    <div className="h-5 bg-slate-100 rounded animate-pulse" />
+                    <div className="h-5 bg-slate-100 rounded-lg animate-pulse" />
                   </td>
                 </tr>
               ))
@@ -575,13 +582,15 @@ export function SupervisorDutyView({
               dutySessions.map((sess) => (
                 <tr key={sess.id} className="hover:bg-slate-50/80">
                   <td className="py-3 px-4 tabular-nums">
-                    <div className="text-xs font-medium text-slate-900">
+                    <div className="text-xs font-semibold text-slate-900">
                       {formatArabicDate(sess.date)}
                     </div>
-                    <div className="text-xs text-slate-400">{sess.period}</div>
+                    <div className="text-xs text-slate-400" dir="ltr">
+                      {sess.period}
+                    </div>
                   </td>
                   <td className="py-3 px-4">
-                    <div className="font-medium text-slate-900">
+                    <div className="font-semibold text-slate-900">
                       {sess.className}
                     </div>
                     <div className="text-xs text-slate-400">
@@ -595,7 +604,7 @@ export function SupervisorDutyView({
                     {sess.supervisorName || '—'}
                   </td>
                   <td className="py-3 px-4 text-xs tabular-nums">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span className="inline-flex items-center gap-1 text-teal-700">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         {sess.counts.present}
@@ -625,7 +634,7 @@ export function SupervisorDutyView({
                     <button
                       type="button"
                       onClick={() => handleLoadSessionIntoEditor(sess)}
-                      className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                     >
                       عرض / تعديل
                     </button>
@@ -642,25 +651,25 @@ export function SupervisorDutyView({
   const renderDutyFormSection = () => (
     <form
       onSubmit={handleSaveDutySession}
-      className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+      className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden"
     >
       {/* Duty Config Header */}
       <div className="p-5 border-b border-slate-100 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-teal-800">
+          <div className="flex items-center gap-2 text-xs font-bold text-teal-800">
             <ClipboardCheck className="w-4 h-4 text-teal-700" />
             <span>بيانات المداومة والقسم</span>
           </div>
 
           {/* Grade Level Filter Strip */}
-          <div className="flex items-center gap-1 overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
             <button
               type="button"
               onClick={() => setGradeFilter('all')}
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                 gradeFilter === 'all'
-                  ? 'bg-teal-700 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               كل الأقسام
@@ -670,10 +679,10 @@ export function SupervisorDutyView({
                 key={g}
                 type="button"
                 onClick={() => setGradeFilter(g)}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-all ${
                   gradeFilter === g
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {idx + 1} متوسط
@@ -695,7 +704,7 @@ export function SupervisorDutyView({
                   e.target.value ? Number(e.target.value) : null
                 )
               }
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
             >
               {filteredClasses.length === 0 ? (
                 <option value="">لا توجد أقسام متاحة</option>
@@ -736,7 +745,7 @@ export function SupervisorDutyView({
               value={absentTeacherName}
               onChange={(e) => setAbsentTeacherName(e.target.value)}
               placeholder="اكتب أو اختر اسم الأستاذ الغائب..."
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
             />
             <datalist id="duty-absent-teacher-list">
               {teacherNameSuggestions.map((name) => (
@@ -754,7 +763,7 @@ export function SupervisorDutyView({
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
             />
             {isWeekendDate(date) && (
               <p className="mt-1 text-[11px] font-medium text-amber-700">
@@ -771,7 +780,7 @@ export function SupervisorDutyView({
               required
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 tabular-nums"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 tabular-nums transition-all"
             >
               {PERIOD_OPTIONS.map((p) => (
                 <option key={p} value={p}>
@@ -790,7 +799,7 @@ export function SupervisorDutyView({
             <select
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
             >
               <option value="">— اختر المادة —</option>
               {subject && !MIDDLE_SCHOOL_SUBJECTS.includes(subject) && (
@@ -813,7 +822,7 @@ export function SupervisorDutyView({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="مثال: غياب مبرر، تكليف مشرف التربية بالمناداة..."
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+              className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
             />
           </div>
         </div>
@@ -822,7 +831,7 @@ export function SupervisorDutyView({
       {sessionError && (
         <div
           role="alert"
-          className="mx-5 mt-4 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm"
+          className="mx-5 mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm"
         >
           {sessionError}
         </div>
@@ -830,7 +839,7 @@ export function SupervisorDutyView({
       {sessionSuccess && (
         <div
           role="status"
-          className="mx-5 mt-4 p-3.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-xs sm:text-sm flex items-center gap-2"
+          className="mx-5 mt-4 p-3.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs sm:text-sm flex items-center gap-2"
         >
           <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
           <span>{sessionSuccess}</span>
@@ -838,7 +847,7 @@ export function SupervisorDutyView({
       )}
 
       {existingSession && (
-        <div className="mx-5 mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+        <div className="mx-5 mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
           <span>
             هذه الحصة مسجلة مسبقاً من طرف{' '}
             <strong className="text-slate-900">
@@ -862,7 +871,7 @@ export function SupervisorDutyView({
         </div>
       )}
 
-      <div className="px-5 py-3.5 mt-4 bg-slate-50 border-y border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-3.5 mt-4 bg-slate-50/80 border-y border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
           <span className="font-semibold text-slate-800">
             التلاميذ: {counts.total}
@@ -885,16 +894,16 @@ export function SupervisorDutyView({
           type="button"
           onClick={markAllPresent}
           disabled={roster.length === 0 || loadingRoster}
-          className="px-3 py-1.5 text-xs font-medium text-teal-800 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          className="h-8 px-3 text-xs font-medium text-teal-800 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
         >
           تصفير التحديد (الجميع حاضر)
         </button>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
         <table className="w-full text-right border-collapse">
-          <thead>
-            <tr className="border-b border-slate-200 bg-white text-xs font-medium text-slate-500">
+          <thead className="sticky top-0 z-10">
+            <tr className="border-b border-slate-200 bg-white text-xs font-semibold text-slate-500">
               <th className="py-3 px-4 w-24">الرمز</th>
               <th className="py-3 px-4">اسم التلميذ</th>
               <th className="py-3 px-4">تحديد الغياب / التأخر</th>
@@ -906,7 +915,7 @@ export function SupervisorDutyView({
               [1, 2, 3, 4, 5].map((i) => (
                 <tr key={i}>
                   <td colSpan={4} className="py-3 px-4">
-                    <div className="h-6 bg-slate-100 rounded animate-pulse" />
+                    <div className="h-6 bg-slate-100 rounded-lg animate-pulse" />
                   </td>
                 </tr>
               ))
@@ -949,7 +958,7 @@ export function SupervisorDutyView({
                     {entry.student.studentCode}
                   </td>
                   <td className="py-3 px-4">
-                    <div className="font-medium text-slate-900">
+                    <div className="font-semibold text-slate-900">
                       {entry.student.fullName}
                     </div>
                     {entry.student.guardianPhone && (
@@ -963,8 +972,9 @@ export function SupervisorDutyView({
                   </td>
                   <td className="py-3 px-4">
                     {entry.status === 'excused' ? (
-                      <span className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-md bg-sky-50 border border-sky-200 text-sky-800 whitespace-nowrap">
-                        مبرر (معتمد من لوحة التحكم)
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
+                        <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>مبرر (معتمد من لوحة التحكم)</span>
                       </span>
                     ) : (
                       <div className="inline-flex flex-wrap items-center gap-1.5">
@@ -978,7 +988,7 @@ export function SupervisorDutyView({
                                 updateStudentStatus(entry.student.id, btn.id)
                               }
                               aria-label={`${entry.student.fullName}: ${STATUS_LABELS[btn.id]}`}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                              className={`h-9 px-3.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
                                 isSelected
                                   ? btn.activeClass
                                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1016,7 +1026,7 @@ export function SupervisorDutyView({
         </table>
       </div>
 
-      <div className="p-4 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
+      <div className="p-4 sm:px-5 bg-slate-50/80 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div className="text-xs text-slate-600">
           مشرف التربية:{' '}
           <strong className="text-slate-900">{account.fullName}</strong>
@@ -1034,7 +1044,7 @@ export function SupervisorDutyView({
         <button
           type="submit"
           disabled={savingSession || loadingRoster || roster.length === 0}
-          className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap min-h-[42px]"
+          className="h-11 px-5 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap active:scale-[0.985]"
         >
           {savingSession ? 'جاري حفظ المداومة...' : 'حفظ ورقة المداومة والغيابات'}
         </button>
@@ -1044,14 +1054,14 @@ export function SupervisorDutyView({
 
   return (
     <div className="space-y-5">
-      {/* Header Banner matching TeachersView + API app integration */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      {/* Header Banner */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="font-display text-sm font-bold text-slate-900">
               {isAdmin
                 ? 'حسابات مشرفي التربية وقسم المداومة (تطبيق الهاتف والمنصة)'
                 : 'قسم المداومة — تغطية غياب الأساتذة'}
@@ -1069,7 +1079,7 @@ export function SupervisorDutyView({
             <button
               type="button"
               onClick={() => setShowApiModal(true)}
-              className="px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Code2 className="w-3.5 h-3.5" />
               <span>ربط تطبيق مشرفي التربية (API)</span>
@@ -1078,7 +1088,7 @@ export function SupervisorDutyView({
             <button
               type="button"
               onClick={openCreateSupModal}
-              className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.985]"
             >
               <Plus className="w-4 h-4" />
               <span>إضافة مشرف تربية</span>
@@ -1089,13 +1099,13 @@ export function SupervisorDutyView({
 
       {/* Admin Sub-tabs */}
       {isAdmin && (
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/60 rounded-xl w-fit">
           <button
             type="button"
             onClick={() => setSubTab('incoming')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+            className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
               subTab === 'incoming'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -1104,9 +1114,9 @@ export function SupervisorDutyView({
           <button
             type="button"
             onClick={() => setSubTab('accounts')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+            className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer tabular-nums ${
               subTab === 'accounts'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -1115,9 +1125,9 @@ export function SupervisorDutyView({
           <button
             type="button"
             onClick={() => setSubTab('record')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer ${
               subTab === 'record'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -1133,16 +1143,16 @@ export function SupervisorDutyView({
       {isAdmin && subTab === 'accounts' && (
         <div className="space-y-4">
           {supError && (
-            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
               {supError}
             </div>
           )}
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-right border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-500">
                     <th className="py-3 px-4">الاسم الكامل</th>
                     <th className="py-3 px-4">اسم المستخدم</th>
                     <th className="py-3 px-4">الصفة / المهمة</th>
@@ -1206,19 +1216,38 @@ export function SupervisorDutyView({
                             <button
                               type="button"
                               onClick={() => openEditSupModal(sup)}
-                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                              className="p-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-xl cursor-pointer"
                               title="تعديل الحساب أو تغيير كلمة المرور"
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteSupervisor(sup.id)}
-                              className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="حذف الحساب"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {confirmDeleteSupId === sup.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSupervisor(sup.id)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
+                                >
+                                  تأكيد
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSupId(null)}
+                                  className="px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  إلغاء
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSupId(sup.id)}
+                                className="p-2 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer"
+                                title="حذف الحساب"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1231,7 +1260,7 @@ export function SupervisorDutyView({
         </div>
       )}
 
-      {/* RECORD DUTY FORM (For Supervisor login: Form + Incoming Duty Log; For Admin: Record Sub-tab) */}
+      {/* RECORD DUTY FORM */}
       {(!isAdmin || subTab === 'record') && (
         <div className="space-y-6">
           {renderDutyFormSection()}
@@ -1241,8 +1270,8 @@ export function SupervisorDutyView({
 
       {/* Create / Edit Supervisor Account Modal (Admin Only) */}
       {showSupModal && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-teal-700" />
@@ -1255,14 +1284,14 @@ export function SupervisorDutyView({
               <button
                 type="button"
                 onClick={() => setShowSupModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {supError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
                 {supError}
               </div>
             )}
@@ -1278,7 +1307,7 @@ export function SupervisorDutyView({
                   value={supFullName}
                   onChange={(e) => setSupFullName(e.target.value)}
                   placeholder="مثال: مشرف التربية عبد القادر بن عمر"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 />
               </div>
 
@@ -1294,7 +1323,7 @@ export function SupervisorDutyView({
                     value={supUsername}
                     onChange={(e) => setSupUsername(e.target.value)}
                     placeholder="sup_omar"
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
+                    className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 text-left transition-all"
                   />
                 </div>
               )}
@@ -1308,7 +1337,7 @@ export function SupervisorDutyView({
                   value={supRoleTitle}
                   onChange={(e) => setSupRoleTitle(e.target.value)}
                   placeholder="مشرف تربية"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  className="w-full h-10 px-3 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 transition-all"
                 />
               </div>
 
@@ -1318,16 +1347,34 @@ export function SupervisorDutyView({
                     ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية)'
                     : 'كلمة المرور'}
                 </label>
-                <input
-                  type="password"
-                  required={!editingSupervisor}
-                  minLength={4}
-                  dir="ltr"
-                  value={supPassword}
-                  onChange={(e) => setSupPassword(e.target.value)}
-                  placeholder="••••••"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700 text-left"
-                />
+                <div className="relative">
+                  <input
+                    type={showSupPassword ? 'text' : 'password'}
+                    required={!editingSupervisor}
+                    minLength={4}
+                    dir="ltr"
+                    value={supPassword}
+                    onChange={(e) => setSupPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full h-10 pr-3 pl-10 text-sm bg-slate-50/80 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-700 text-left transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSupPassword((v) => !v)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={
+                      showSupPassword
+                        ? 'إخفاء كلمة المرور'
+                        : 'إظهار كلمة المرور'
+                    }
+                  >
+                    {showSupPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {editingSupervisor && (
@@ -1346,14 +1393,14 @@ export function SupervisorDutyView({
                 <button
                   type="button"
                   onClick={() => setShowSupModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="h-10 px-4 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={savingSup}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-60"
+                  className="h-10 px-5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer disabled:opacity-60 active:scale-[0.985]"
                 >
                   {savingSup ? 'جاري الحفظ...' : 'حفظ الحساب'}
                 </button>
@@ -1365,8 +1412,8 @@ export function SupervisorDutyView({
 
       {/* External Supervisor Mobile App API Connection Modal (Admin Only) */}
       {showApiModal && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-backdrop-in">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 space-y-5 shadow-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Code2 className="w-4 h-4 text-teal-700" />
@@ -1377,7 +1424,7 @@ export function SupervisorDutyView({
               <button
                 type="button"
                 onClick={() => setShowApiModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1404,7 +1451,7 @@ export function SupervisorDutyView({
                   readOnly
                   dir="ltr"
                   value={resolvedApiBaseUrl}
-                  className="flex-1 px-3 py-2 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg text-left"
+                  className="flex-1 h-9 px-3 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-left"
                 />
                 <button
                   type="button"
@@ -1417,7 +1464,7 @@ export function SupervisorDutyView({
                       // ignore
                     }
                   }}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer whitespace-nowrap"
+                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {copiedBaseUrl ? 'تم النسخ' : 'نسخ'}
                 </button>
@@ -1484,7 +1531,7 @@ export function SupervisorDutyView({
                     // ignore
                   }
                 }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer flex items-center gap-1.5"
+                className="h-10 px-4 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl cursor-pointer flex items-center gap-1.5 active:scale-[0.985]"
               >
                 {copiedPrompt ? (
                   <>
@@ -1502,7 +1549,7 @@ export function SupervisorDutyView({
               <button
                 type="button"
                 onClick={() => setShowApiModal(false)}
-                className="px-5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                className="h-10 px-5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 إغلاق
               </button>
