@@ -1055,7 +1055,7 @@ export function SupervisorDutyView({
   return (
     <div className="space-y-5">
       {/* Header Banner */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+      <div className="surface-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />
