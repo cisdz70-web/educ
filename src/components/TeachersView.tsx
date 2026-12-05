@@ -613,7 +613,7 @@ export function TeachersView({
 
       {/* SUB-TAB 1: TEACHERS ACCOUNTS TABLE */}
       {subTab === 'accounts' && (
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="surface-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse">
               <thead>
@@ -764,7 +764,7 @@ export function TeachersView({
 
       {/* SUB-TAB 2: WEEKLY TIMETABLE GRID */}
       {subTab === 'timetable' && (
-        <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <section className="surface-card overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div>
@@ -1211,7 +1211,7 @@ export function TeachersView({
             </form>
 
             {/* Class Free Slots & Occupied Teacher Slots Inspector */}
-            <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+            <div className="lg:col-span-7 surface-card overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-sm font-bold text-slate-900">
@@ -1328,7 +1328,7 @@ export function TeachersView({
           </div>
 
           {/* Substitutions Log Table */}
-          <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <section className="surface-card overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-sm font-bold text-slate-900">

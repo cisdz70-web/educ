@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Calendar,
+  ChevronDown,
   ClipboardList,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   Plus,
+  Printer,
   RefreshCw,
   ShieldCheck,
   Users,
@@ -27,6 +30,7 @@ import { ClassesView } from './components/ClassesView.tsx';
 import { TeachersView } from './components/TeachersView.tsx';
 import { SupervisorDutyView } from './components/SupervisorDutyView.tsx';
 import { TeacherMobileView } from './components/TeacherMobileView.tsx';
+import { AbsenceReportModal } from './components/AbsenceReportModal.tsx';
 
 type ActiveTab =
   | 'dashboard'
@@ -38,7 +42,7 @@ type SupervisorTab = 'duty' | 'logs';
 
 function BrandMark() {
   return (
-    <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(15,118,110,0.28)]">
+    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-700 to-teal-800 text-white flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(15,118,110,0.28)]">
       <svg
         width="18"
         height="18"
@@ -73,11 +77,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [supervisorTab, setSupervisorTab] = useState<SupervisorTab>('duty');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [showGlobalPrintModal, setShowGlobalPrintModal] = useState(false);
+
   const [logsSearch, setLogsSearch] = useState('');
   const [logsClassId, setLogsClassId] = useState<number | null>(null);
   const [logsDate, setLogsDate] = useState('');
   const [createClassTrigger, setCreateClassTrigger] = useState(0);
 
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const todayIso = new Date().toISOString().slice(0, 10);
 
   const loadAllData = useCallback(async (currentAccount: AccountProfile) => {
@@ -155,13 +163,28 @@ export default function App() {
   }, [account, loadAllData]);
 
   useEffect(() => {
-    if (!mobileNavOpen) return;
+    if (!mobileNavOpen && !accountMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileNavOpen(false);
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        setAccountMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileNavOpen]);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [mobileNavOpen, accountMenuOpen]);
 
   const handleAuthenticated = (
     newToken: string,
@@ -172,6 +195,7 @@ export default function App() {
     setActiveTab('dashboard');
     setSupervisorTab('duty');
     setMobileNavOpen(false);
+    setAccountMenuOpen(false);
   };
 
   const handleSignOut = () => {
@@ -187,6 +211,7 @@ export default function App() {
     setLogsClassId(null);
     setLogsDate('');
     setMobileNavOpen(false);
+    setAccountMenuOpen(false);
   };
 
   const handleSeedSample = async () => {
@@ -238,11 +263,12 @@ export default function App() {
     setActiveTab('classes');
     setCreateClassTrigger((n) => n + 1);
     setMobileNavOpen(false);
+    setAccountMenuOpen(false);
   };
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center gap-3 text-sm text-slate-600">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-sm text-slate-600">
         <BrandMark />
         <span>جاري التحقق من الجلسة...</span>
       </div>
@@ -253,7 +279,7 @@ export default function App() {
     return <AuthGate onAuthenticated={handleAuthenticated} />;
   }
 
-  // Dedicated Supervisor Duty Workspace (Sidebar + Contextual Topbar)
+  // Dedicated Supervisor Duty Workspace (Top Navigation Bar)
   if (account.role === 'supervisor') {
     const supervisorNavItems: Array<{
       id: SupervisorTab;
@@ -274,178 +300,228 @@ export default function App() {
           'اختيار أي قسم في المتوسطة وتدوين اسم الأستاذ الغائب وتسجيل حضور وغياب التلاميذ',
       },
       logs: {
-        title: 'سجل الغيابات والتبريرات',
-        subtitle: 'مراجعة الغيابات المسجلة وحالات التبرير الصادرة من لوحة التحكم',
+        title: 'سجل الغيابات والتقارير',
+        subtitle:
+          'مراجعة الغيابات المسجلة وطباعة كشوف الغيابات حسب القسم أو لكل الأقسام',
       },
     };
 
-    const renderSupervisorSidebarContent = () => (
-      <div className="flex flex-col h-full">
-        <div className="px-5 h-16 border-b border-slate-200/80 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              setSupervisorTab('duty');
-              setMobileNavOpen(false);
-            }}
-            className="flex items-center gap-2.5 text-right cursor-pointer"
-          >
-            <BrandMark />
-            <div>
-              <div className="font-display text-base font-bold text-slate-900 leading-none">
-                حاضر
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                مشرف التربية · المداومة
-              </div>
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
-            aria-label="إغلاق القائمة"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <nav className="flex-1 p-3.5 space-y-1">
-          <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400">
-            مساحة العمل
-          </div>
-          {supervisorNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = supervisorTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setSupervisorTab(item.id);
-                  setMobileNavOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm rounded-xl transition-all duration-150 cursor-pointer ${
-                  isActive
-                    ? 'bg-teal-700 text-white font-semibold shadow-[0_2px_8px_rgba(15,118,110,0.2)]'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-3.5 border-t border-slate-200/80 space-y-2.5">
-          <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-            <div className="text-xs font-semibold text-slate-900 truncate">
-              {account.fullName}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              {account.subject || 'مشرف تربية'}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="w-full px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>تسجيل الخروج</span>
-          </button>
-        </div>
-      </div>
-    );
-
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex">
-        <aside className="hidden lg:block w-[264px] shrink-0 bg-white border-l border-slate-200/80 sticky top-0 h-screen">
-          {renderSupervisorSidebarContent()}
-        </aside>
-
-        {mobileNavOpen && (
-          <div className="lg:hidden fixed inset-0 z-50 flex animate-backdrop-in">
-            <div
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
-              onClick={() => setMobileNavOpen(false)}
-            />
-            <aside className="relative z-10 w-[272px] max-w-[85vw] bg-white h-full border-l border-slate-200 shadow-xl">
-              {renderSupervisorSidebarContent()}
-            </aside>
-          </div>
-        )}
-
-        <div className="flex-1 min-w-0 flex flex-col">
-          <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
+      <div className="min-h-screen flex flex-col">
+        {/* Sleek 3-Zone Top Navigation Bar */}
+        <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-slate-200/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+            {/* Zone 1: Brand */}
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer shrink-0"
+                onClick={() => setMobileNavOpen((prev) => !prev)}
+                className="md:hidden p-2 -mr-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer"
                 aria-label="فتح القائمة"
               >
-                <Menu className="w-5 h-5" />
+                {mobileNavOpen ? (
+                  <X className="w-5 h-5" />
+                ) : (
+                  <Menu className="w-5 h-5" />
+                )}
               </button>
-              <div className="min-w-0">
-                <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
-                  {supervisorPageMeta[supervisorTab].title}
-                </h1>
-                <p className="hidden sm:block text-xs text-slate-500 truncate">
-                  {supervisorPageMeta[supervisorTab].subtitle}
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSupervisorTab('duty');
+                  setMobileNavOpen(false);
+                }}
+                className="flex items-center gap-2.5 cursor-pointer shrink-0"
+              >
+                <BrandMark />
+                <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
+                  حاضر
+                </span>
+              </button>
             </div>
 
+            {/* Zone 2: Horizontal Main Nav */}
+            <nav className="hidden md:flex items-center gap-2 h-full">
+              {supervisorNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = supervisorTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSupervisorTab(item.id)}
+                    className={`relative h-full px-3.5 flex items-center gap-2 text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-teal-800 font-bold'
+                        : 'text-slate-600 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-teal-700' : 'text-slate-400'
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                    {isActive && (
+                      <span className="absolute inset-x-2 bottom-0 h-[2.5px] bg-teal-700 rounded-t-full" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Zone 3: Primary Action & Account Menu */}
             <div className="flex items-center gap-2.5 shrink-0">
-              <span className="hidden md:inline text-xs text-slate-500 tabular-nums">
-                {formatArabicDate(todayIso)}
+              <button
+                type="button"
+                onClick={() => setShowGlobalPrintModal(true)}
+                className="h-9 px-3.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_1px_2px_rgba(15,118,110,0.25)] active:scale-[0.98]"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة تقرير</span>
+              </button>
+
+              <div className="relative" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((o) => !o)}
+                  className="h-9 px-3 text-xs font-medium text-slate-700 bg-slate-100/80 hover:bg-slate-200/70 rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <span className="w-5 h-5 rounded-lg bg-teal-700/15 text-teal-800 font-bold flex items-center justify-center text-[11px]">
+                    {account.fullName.trim().charAt(0) || 'م'}
+                  </span>
+                  <span className="hidden sm:inline max-w-[120px] truncate">
+                    {account.fullName}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+
+                {accountMenuOpen && (
+                  <div className="absolute left-0 mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 animate-modal-in">
+                    <div className="px-3 py-2 border-b border-slate-100">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        {account.fullName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {account.subject || 'مشرف تربية · المداومة'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadAllData(account);
+                        setAccountMenuOpen(false);
+                      }}
+                      className="w-full mt-1 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                      <span>تحديث البيانات</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="w-full px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>تسجيل الخروج</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Slide-down Nav */}
+          {mobileNavOpen && (
+            <div className="md:hidden border-t border-slate-200/80 bg-white px-4 py-3 space-y-1 animate-panel-in">
+              {supervisorNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = supervisorTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSupervisorTab(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm rounded-xl cursor-pointer ${
+                      isActive
+                        ? 'bg-teal-700 text-white font-semibold'
+                        : 'text-slate-700 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </header>
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 animate-panel-in">
+          {/* Page Context Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/75 pb-5">
+            <div>
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+                {supervisorPageMeta[supervisorTab].title}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                {supervisorPageMeta[supervisorTab].subtitle}
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 tabular-nums">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                <span>{formatArabicDate(todayIso)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => loadAllData(account)}
                 disabled={loadingData}
-                className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-[0.98]"
+                className="h-9 px-3 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`}
                 />
-                <span className="hidden sm:inline">تحديث</span>
+                <span>تحديث</span>
               </button>
             </div>
-          </header>
+          </div>
 
-          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 animate-panel-in">
-            {dataError && (
-              <div className="bg-white border border-rose-200 rounded-2xl p-4 text-rose-800 text-sm">
-                {dataError}
-              </div>
-            )}
+          {dataError && (
+            <div className="bg-white border border-rose-200 rounded-2xl p-4 text-rose-800 text-sm">
+              {dataError}
+            </div>
+          )}
 
-            {supervisorTab === 'duty' && (
-              <SupervisorDutyView
-                account={account}
-                classes={classes}
-                teachers={staffTeachers}
-                onDataUpdated={() => loadAllData(account)}
-              />
-            )}
+          {supervisorTab === 'duty' && (
+            <SupervisorDutyView
+              account={account}
+              classes={classes}
+              teachers={staffTeachers}
+              onDataUpdated={() => loadAllData(account)}
+            />
+          )}
 
-            {supervisorTab === 'logs' && (
-              <AbsenceLogsView
-                classes={classes}
-                initialSearch={logsSearch}
-                initialClassId={logsClassId}
-                initialDate={logsDate}
-                canJustify={false}
-                onDataUpdated={() => loadAllData(account)}
-              />
-            )}
-          </main>
-        </div>
+          {supervisorTab === 'logs' && (
+            <AbsenceLogsView
+              classes={classes}
+              initialSearch={logsSearch}
+              initialClassId={logsClassId}
+              initialDate={logsDate}
+              canJustify={false}
+              onDataUpdated={() => loadAllData(account)}
+            />
+          )}
+        </main>
+
+        <AbsenceReportModal
+          isOpen={showGlobalPrintModal}
+          onClose={() => setShowGlobalPrintModal(false)}
+          classes={classes}
+        />
       </div>
     );
   }
@@ -457,7 +533,7 @@ export default function App() {
     );
   }
 
-  // Admin Account Experience (RTL Sidebar + Contextual Top Header Workspace)
+  // Admin Account Experience (Modern Top Navigation Bar + Executive Workspace)
   const activeAlertsCount = analytics?.escalationSummary?.activeAlertsCount ?? 0;
   const pendingJustificationsCount =
     analytics?.pendingJustifications?.length ?? 0;
@@ -500,7 +576,7 @@ export default function App() {
     },
     {
       id: 'supervisors',
-      label: 'مشرفو التربية والمداومة',
+      label: 'مشرفو التربية',
       icon: ShieldCheck,
       count: supervisors.length > 0 ? supervisors.length : undefined,
       countTone: 'neutral',
@@ -513,8 +589,9 @@ export default function App() {
       subtitle: 'إحصائيات الحضور والوارد المباشر من تطبيق الأساتذة والمداومات',
     },
     logs: {
-      title: 'سجل الغيابات والتبريرات',
-      subtitle: 'متابعة الغيابات وتوثيق الأعذار وتصدير التقارير',
+      title: 'سجل الغيابات والتبريرات والتقارير',
+      subtitle:
+        'متابعة الغيابات وتوثيق الأعذار وطباعة التقارير حسب القسم أو لكل الأقسام',
     },
     classes: {
       title: 'الأقسام والتلاميذ',
@@ -532,160 +609,230 @@ export default function App() {
     },
   };
 
-  const renderAdminSidebarContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="px-5 h-16 border-b border-slate-200/80 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('dashboard');
-            setMobileNavOpen(false);
-          }}
-          className="flex items-center gap-2.5 text-right cursor-pointer"
-        >
-          <BrandMark />
-          <div>
-            <div className="font-display text-base font-bold text-slate-900 leading-none">
-              حاضر
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              إدارة المتوسطة
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg cursor-pointer"
-          aria-label="إغلاق القائمة"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
-
-      <nav className="flex-1 p-3.5 space-y-1 overflow-y-auto">
-        <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400">
-          القائمة الرئيسية
-        </div>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Sleek Top Primary Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+          {/* Zone 1: Single-line Brand */}
+          <div className="flex items-center gap-3 shrink-0">
             <button
-              key={item.id}
               type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                setMobileNavOpen(false);
-              }}
-              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-sm rounded-xl transition-all duration-150 cursor-pointer ${
-                isActive
-                  ? 'bg-teal-700 text-white font-semibold shadow-[0_2px_8px_rgba(15,118,110,0.22)]'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium'
-              }`}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              className="lg:hidden p-2 -mr-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer"
+              aria-label="فتح القائمة الرئيسية"
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {typeof item.count === 'number' && (
-                <span
-                  className={`text-xs font-mono-num tabular-nums shrink-0 ${
-                    isActive
-                      ? 'text-teal-50'
-                      : item.countTone === 'alert'
-                      ? 'text-rose-700 font-bold'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {item.count}
-                </span>
+              {mobileNavOpen ? (
+                <X className="w-5 h-5" />
+              ) : (
+                <Menu className="w-5 h-5" />
               )}
             </button>
-          );
-        })}
-
-        <div className="pt-4 mt-4 border-t border-slate-200/70 px-1">
-          <button
-            type="button"
-            onClick={handleNewClassAction}
-            className="w-full px-3.5 py-2.5 text-xs font-semibold text-teal-800 bg-teal-50/80 hover:bg-teal-100/80 border border-teal-200/70 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.985]"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>إضافة قسم جديد</span>
-          </button>
-        </div>
-      </nav>
-
-      <div className="p-3.5 border-t border-slate-200/80 space-y-2.5">
-        <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-          <div className="text-xs font-semibold text-slate-900 truncate">
-            {account.fullName}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            {classes.length} أقسام · {teachers.length} أساتذة
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleSignOut}
-          className="w-full px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>تسجيل الخروج</span>
-        </button>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="min-h-screen bg-[#F4F6F9] flex">
-      {/* Desktop Right Sidebar */}
-      <aside className="hidden lg:block w-[264px] shrink-0 bg-white border-l border-slate-200/80 sticky top-0 h-screen">
-        {renderAdminSidebarContent()}
-      </aside>
-
-      {/* Mobile / Tablet Slide-over Drawer */}
-      {mobileNavOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex animate-backdrop-in">
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
-            onClick={() => setMobileNavOpen(false)}
-          />
-          <aside className="relative z-10 w-[276px] max-w-[85vw] bg-white h-full border-l border-slate-200 shadow-xl">
-            {renderAdminSidebarContent()}
-          </aside>
-        </div>
-      )}
-
-      {/* Workspace Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Contextual Top Header */}
-        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer shrink-0"
-              aria-label="فتح القائمة"
+              onClick={() => {
+                setActiveTab('dashboard');
+                setMobileNavOpen(false);
+              }}
+              className="flex items-center gap-2.5 cursor-pointer shrink-0"
             >
-              <Menu className="w-5 h-5" />
+              <BrandMark />
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
+                حاضر
+              </span>
             </button>
-            <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
-                {pageMeta[activeTab].title}
-              </h1>
-              <p className="hidden sm:block text-xs text-slate-500 truncate">
-                {pageMeta[activeTab].subtitle}
-              </p>
-            </div>
           </div>
 
+          {/* Zone 2: Horizontal Top Navigation Links */}
+          <nav
+            aria-label="القائمة الرئيسية"
+            className="hidden lg:flex items-center gap-1 xl:gap-2 h-full"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative h-full px-3 xl:px-3.5 flex items-center gap-2 text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-teal-800 font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-medium'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-teal-700' : 'text-slate-400'
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                  {typeof item.count === 'number' && (
+                    <span
+                      className={`text-[11px] font-mono-num tabular-nums ${
+                        item.countTone === 'alert'
+                          ? 'text-rose-700 font-bold'
+                          : isActive
+                          ? 'text-teal-700 font-semibold'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      · {item.count}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span className="absolute inset-x-2 bottom-0 h-[2.5px] bg-teal-700 rounded-t-full" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Primary CTA + Compact Account Menu */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="hidden md:inline text-xs text-slate-500 tabular-nums">
-              {formatArabicDate(todayIso)}
+            <button
+              type="button"
+              onClick={handleNewClassAction}
+              className="h-9 px-3.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_1px_2px_rgba(15,118,110,0.28)] active:scale-[0.98]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>قسم جديد</span>
+            </button>
+
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((o) => !o)}
+                className="h-9 px-2.5 sm:px-3 text-xs font-medium text-slate-700 bg-slate-100/80 hover:bg-slate-200/70 rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                aria-label="قائمة الحساب"
+              >
+                <span className="w-5 h-5 rounded-lg bg-teal-700/15 text-teal-800 font-bold flex items-center justify-center text-[11px]">
+                  {account.fullName.trim().charAt(0) || 'إ'}
+                </span>
+                <span className="hidden sm:inline max-w-[110px] truncate">
+                  {account.fullName}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              {accountMenuOpen && (
+                <div className="absolute left-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 z-50 animate-modal-in">
+                  <div className="px-3 py-2.5 border-b border-slate-100">
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {account.fullName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                      إدارة المتوسطة · {classes.length} أقسام · {teachers.length}{' '}
+                      أساتذة
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGlobalPrintModal(true);
+                      setAccountMenuOpen(false);
+                    }}
+                    className="w-full mt-1 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-teal-700" />
+                    <span>طباعة تقارير الغيابات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loadAllData(account);
+                      setAccountMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                    <span>تحديث البيانات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="w-full px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>تسجيل الخروج</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile / Tablet Slide-Down Nav Menu */}
+        {mobileNavOpen && (
+          <div className="lg:hidden border-t border-slate-200/80 bg-white px-4 py-3 space-y-1 animate-panel-in">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-sm rounded-xl transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-teal-700 text-white font-semibold'
+                      : 'text-slate-700 hover:bg-slate-100 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span
+                      className={`text-xs font-mono-num tabular-nums ${
+                        isActive
+                          ? 'text-teal-50'
+                          : item.countTone === 'alert'
+                          ? 'text-rose-700 font-bold'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </header>
+
+      {/* Main Workspace Canvas */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 animate-panel-in">
+        {/* Contextual Workspace Title Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/75 pb-5">
+          <div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              {pageMeta[activeTab].title}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              {pageMeta[activeTab].subtitle}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 tabular-nums">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <span>{formatArabicDate(todayIso)}</span>
             </span>
+            <button
+              type="button"
+              onClick={() => setShowGlobalPrintModal(true)}
+              className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50/80 hover:bg-teal-100/80 border border-teal-200/80 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>طباعة تقرير الغيابات</span>
+            </button>
             <button
               type="button"
               onClick={() => loadAllData(account)}
@@ -695,76 +842,72 @@ export default function App() {
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`}
               />
-              <span className="hidden sm:inline">تحديث</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleNewClassAction}
-              className="h-9 px-3.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_1px_2px_rgba(15,118,110,0.25)] active:scale-[0.98]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>قسم جديد</span>
+              <span>تحديث</span>
             </button>
           </div>
-        </header>
+        </div>
 
-        {/* Main Workspace Canvas */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 animate-panel-in">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              analytics={analytics}
-              loading={loadingData}
-              error={dataError}
-              seeding={seeding}
-              updatingThreshold={updatingThreshold}
-              onSeedSample={handleSeedSample}
-              onUpdateThreshold={handleUpdateThreshold}
-              onNavigateClasses={() => setActiveTab('classes')}
-              onOpenLogsForSession={handleOpenLogsForSession}
-              onOpenStudentLogs={handleOpenStudentLogs}
-              onDataUpdated={() => loadAllData(account)}
-            />
-          )}
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            analytics={analytics}
+            loading={loadingData}
+            error={dataError}
+            seeding={seeding}
+            updatingThreshold={updatingThreshold}
+            onSeedSample={handleSeedSample}
+            onUpdateThreshold={handleUpdateThreshold}
+            onNavigateClasses={() => setActiveTab('classes')}
+            onOpenLogsForSession={handleOpenLogsForSession}
+            onOpenStudentLogs={handleOpenStudentLogs}
+            onOpenPrintReports={() => setShowGlobalPrintModal(true)}
+            onDataUpdated={() => loadAllData(account)}
+          />
+        )}
 
-          {activeTab === 'logs' && (
-            <AbsenceLogsView
-              classes={classes}
-              initialSearch={logsSearch}
-              initialClassId={logsClassId}
-              initialDate={logsDate}
-              onDataUpdated={() => loadAllData(account)}
-            />
-          )}
+        {activeTab === 'logs' && (
+          <AbsenceLogsView
+            classes={classes}
+            initialSearch={logsSearch}
+            initialClassId={logsClassId}
+            initialDate={logsDate}
+            onDataUpdated={() => loadAllData(account)}
+          />
+        )}
 
-          {activeTab === 'classes' && (
-            <ClassesView
-              classes={classes}
-              teachers={teachers}
-              onRefreshClasses={() => loadAllData(account)}
-              onNavigateTeachers={() => setActiveTab('teachers')}
-              openCreateModalTrigger={createClassTrigger}
-            />
-          )}
+        {activeTab === 'classes' && (
+          <ClassesView
+            classes={classes}
+            teachers={teachers}
+            onRefreshClasses={() => loadAllData(account)}
+            onNavigateTeachers={() => setActiveTab('teachers')}
+            openCreateModalTrigger={createClassTrigger}
+          />
+        )}
 
-          {activeTab === 'teachers' && (
-            <TeachersView
-              teachers={teachers}
-              classes={classes}
-              onRefreshTeachers={() => loadAllData(account)}
-            />
-          )}
+        {activeTab === 'teachers' && (
+          <TeachersView
+            teachers={teachers}
+            classes={classes}
+            onRefreshTeachers={() => loadAllData(account)}
+          />
+        )}
 
-          {activeTab === 'supervisors' && (
-            <SupervisorDutyView
-              account={account}
-              classes={classes}
-              teachers={staffTeachers}
-              supervisors={supervisors}
-              onDataUpdated={() => loadAllData(account)}
-            />
-          )}
-        </main>
-      </div>
+        {activeTab === 'supervisors' && (
+          <SupervisorDutyView
+            account={account}
+            classes={classes}
+            teachers={staffTeachers}
+            supervisors={supervisors}
+            onDataUpdated={() => loadAllData(account)}
+          />
+        )}
+      </main>
+
+      <AbsenceReportModal
+        isOpen={showGlobalPrintModal}
+        onClose={() => setShowGlobalPrintModal(false)}
+        classes={classes}
+      />
     </div>
   );
 }

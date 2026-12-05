@@ -347,7 +347,7 @@ export function ClassesView({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Classes Directory */}
-        <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="lg:col-span-4 surface-card overflow-hidden">
           <div className="px-4 py-4 border-b border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm font-bold text-slate-900">
@@ -444,7 +444,7 @@ export function ClassesView({
         </div>
 
         {/* Selected Class Roster */}
-        <div className="lg:col-span-8 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+        <div className="lg:col-span-8 surface-card overflow-hidden">
           {!selectedClass ? (
             <div className="p-14 text-center text-sm text-slate-500">
               اختر قسماً لعرض قائمة التلاميذ وإحصائياتهم.

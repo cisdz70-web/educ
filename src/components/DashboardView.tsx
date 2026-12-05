@@ -62,6 +62,7 @@ interface DashboardViewProps {
   onNavigateClasses: () => void;
   onOpenLogsForSession: (classId: number, date: string) => void;
   onOpenStudentLogs: (search: string) => void;
+  onOpenPrintReports?: () => void;
   onDataUpdated: () => Promise<void>;
 }
 
@@ -114,6 +115,7 @@ export function DashboardView({
   onNavigateClasses,
   onOpenLogsForSession,
   onOpenStudentLogs,
+  onOpenPrintReports,
   onDataUpdated,
 }: DashboardViewProps) {
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
@@ -468,7 +470,7 @@ export function DashboardView({
       {/* 4-Column Architectural KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* KPI 1: Attendance Rate with Ring */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-between gap-4">
+        <div className="surface-card p-5 flex items-center justify-between gap-4 transition-all duration-150 hover:border-slate-300/90">
           <div className="space-y-1.5 min-w-0">
             <div className="flex items-center gap-1.5 text-slate-500 text-xs font-medium">
               <UserCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
@@ -511,7 +513,7 @@ export function DashboardView({
         </div>
 
         {/* KPI 2: Today Unexcused Absences */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+        <div className="surface-card p-5 flex flex-col justify-between transition-all duration-150 hover:border-slate-300/90">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
             <span>الغيابات غير المبررة اليوم</span>
             <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center">
@@ -530,10 +532,10 @@ export function DashboardView({
 
         {/* KPI 3: Legal Escalation Alerts */}
         <div
-          className={`bg-white border rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between ${
+          className={`bg-white border rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_6px_20px_-6px_rgba(15,23,42,0.035)] flex flex-col justify-between transition-all duration-150 ${
             escalationSummary.activeAlertsCount > 0
-              ? 'border-rose-300/90'
-              : 'border-slate-200/80'
+              ? 'border-rose-300/90 hover:border-rose-400'
+              : 'border-slate-200/80 hover:border-slate-300/90'
           }`}
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
@@ -569,7 +571,7 @@ export function DashboardView({
         </div>
 
         {/* KPI 4: Sessions Submitted Today */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+        <div className="surface-card p-5 flex flex-col justify-between transition-all duration-150 hover:border-slate-300/90">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
             <span>حصص التطبيق والمداومة اليوم</span>
             <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
@@ -590,7 +592,7 @@ export function DashboardView({
       {/* Main Grid: 7-Day Attendance Chart + Live Sync Feed */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* School-Week Attendance Trend */}
-        <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+        <section className="lg:col-span-7 surface-card p-6 flex flex-col justify-between">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900">
@@ -727,7 +729,7 @@ export function DashboardView({
         </section>
 
         {/* Live Teacher App & Duty Submissions */}
-        <section className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
+        <section className="lg:col-span-5 surface-card p-6 flex flex-col">
           <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900">
@@ -809,7 +811,7 @@ export function DashboardView({
       {/* 4-Stage Legal Absence Escalation Alerts Section */}
       <section
         id="absence-escalation-section"
-        className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5"
+        className="surface-card p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
@@ -827,11 +829,23 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="text-xs text-slate-600 tabular-nums">
-            بانتظار توثيق الإجراء:{' '}
-            <strong className="text-rose-700 font-bold">
-              {escalationSummary.pendingActionCount}
-            </strong>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-slate-600 tabular-nums">
+              بانتظار توثيق الإجراء:{' '}
+              <strong className="text-rose-700 font-bold">
+                {escalationSummary.pendingActionCount}
+              </strong>
+            </span>
+            {onOpenPrintReports && (
+              <button
+                type="button"
+                onClick={onOpenPrintReports}
+                className="h-9 px-3.5 text-xs font-semibold text-teal-800 bg-teal-50/80 hover:bg-teal-100/80 border border-teal-200/80 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة كشوف الغيابات</span>
+              </button>
+            )}
           </div>
         </div>
 

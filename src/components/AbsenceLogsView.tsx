@@ -4,6 +4,7 @@ import {
   Clock,
   Download,
   FileCheck2,
+  Printer,
   Search,
   X,
   XCircle,
@@ -19,6 +20,10 @@ import {
   formatArabicDate,
   STATUS_LABELS,
 } from '../lib/api.ts';
+import {
+  AbsenceReportModal,
+  type ReportStatusScope,
+} from './AbsenceReportModal.tsx';
 
 interface AbsenceLogsViewProps {
   classes: ClassItem[];
@@ -64,6 +69,7 @@ export function AbsenceLogsView({
   const [editStatus, setEditStatus] = useState<AttendanceStatus>('excused');
   const [editJustification, setEditJustification] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
 
   useEffect(() => {
     if (initialSearch) {
@@ -174,7 +180,7 @@ export function AbsenceLogsView({
   return (
     <div className="space-y-5">
       {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+      <div className="surface-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             {[
@@ -199,10 +205,18 @@ export function AbsenceLogsView({
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs text-slate-500 tabular-nums">
               {logs.length} سجل
             </span>
+            <button
+              type="button"
+              onClick={() => setShowPrintModal(true)}
+              className="h-9 px-3.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_1px_2px_rgba(15,118,110,0.25)] active:scale-[0.98]"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>طباعة تقرير الغيابات</span>
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -274,7 +288,7 @@ export function AbsenceLogsView({
       )}
 
       {/* Logs Table */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+      <div className="surface-card overflow-hidden">
         <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
           <table className="w-full text-right border-collapse">
             <thead className="sticky top-0 z-10">
@@ -457,6 +471,20 @@ export function AbsenceLogsView({
           </div>
         </div>
       )}
+
+      <AbsenceReportModal
+        isOpen={showPrintModal}
+        onClose={() => setShowPrintModal(false)}
+        classes={classes}
+        initialClassId={classFilter}
+        initialDateFrom={dateFilter}
+        initialDateTo={dateFilter}
+        initialStatusScope={
+          (['absent', 'late', 'excused', 'all'].includes(statusFilter)
+            ? statusFilter
+            : 'absences_all') as ReportStatusScope
+        }
+      />
     </div>
   );
 }

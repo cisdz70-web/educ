@@ -462,7 +462,7 @@ export function SupervisorDutyView({
   };
 
   const renderIncomingDutySection = () => (
-    <section className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+    <section className="surface-card overflow-hidden">
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">
@@ -651,7 +651,7 @@ export function SupervisorDutyView({
   const renderDutyFormSection = () => (
     <form
       onSubmit={handleSaveDutySession}
-      className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden"
+      className="surface-card overflow-hidden"
     >
       {/* Duty Config Header */}
       <div className="p-5 border-b border-slate-100 space-y-4">
@@ -1148,7 +1148,7 @@ export function SupervisorDutyView({
             </div>
           )}
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+          <div className="surface-card overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-right border-collapse">
                 <thead>

@@ -5,7 +5,7 @@
     --font-display: 'Readex Pro', 'IBM Plex Sans Arabic', sans-serif;
     --font-body: 'IBM Plex Sans Arabic', sans-serif;
     --font-mono: 'IBM Plex Mono', monospace;
-    --surface-canvas: #f4f6f9;
+    --surface-canvas: #f3f6fa;
     --surface-card: #ffffff;
     --ink-primary: #0f172a;
     --accent-primary: #0f766e;
@@ -18,6 +18,12 @@
   body {
     font-family: var(--font-body);
     background-color: var(--surface-canvas);
+    background-image: radial-gradient(
+      ellipse 85% 42% at 50% 0%,
+      rgba(15, 118, 110, 0.055),
+      transparent 70%
+    );
+    background-attachment: fixed;
     color: var(--ink-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -36,6 +42,15 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: 1rem;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 6px 20px -6px rgba(15, 23, 42, 0.035);
 }
 
 /* Smooth GPU-composited entrance transitions */
@@ -128,20 +143,42 @@
 
   body {
     background-color: #ffffff !important;
+    background-image: none !important;
     color: #000000 !important;
   }
 
-  body * {
+  /* Multi-page Absence Report Portal Mode */
+  body.printing-absence-report > #root {
+    display: none !important;
+  }
+
+  body.printing-absence-report > #printable-absence-report-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-absence-report > #printable-absence-report-root thead {
+    display: table-header-group;
+  }
+
+  body.printing-absence-report > #printable-absence-report-root tr {
+    break-inside: avoid;
+  }
+
+  /* Official Single-Page Student Notice Sheet Mode */
+  body:not(.printing-absence-report) * {
     visibility: hidden;
   }
 
-  #printable-notice-sheet,
-  #printable-notice-sheet * {
+  body:not(.printing-absence-report) #printable-notice-sheet,
+  body:not(.printing-absence-report) #printable-notice-sheet * {
     visibility: visible;
     color: #000000 !important;
   }
 
-  #printable-notice-sheet {
+  body:not(.printing-absence-report) #printable-notice-sheet {
     position: fixed;
     inset: 0;
     width: 100%;
